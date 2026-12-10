@@ -88,6 +88,31 @@ neuron breathes and its label says `waiting N` while the desk waits on a
 person, an effect neuron carries a ⚑, and the desk's people are linked in the
 panel.
 
+## The swarm view
+
+A demo whose manifest carries `swarm: { hub, key, keys }` is drawn as a swarm
+instead of a network: the hub at the centre, every other neuron but the sources
+on a sphere around it, and every item a particle in its topic's colour (the
+payload field `key`). An item flies from the source into the hub, then out to
+exactly the agents the hub named in its answer's `to`; an agent's answer that
+carries the same field is a take, arcs back brighter, and warms the agent toward
+that topic's colour. As an agent's takes lean to one topic it drifts toward that
+topic's anchor on the sphere, so specialists gather into clusters while you
+watch. The panel counts what was shown, taken, taken twice or more and not yet
+taken, the top-topic share against chance, and the specialists per topic.
+
+Everything it draws comes from the run's events (`src/swarm-state.ts`, tested);
+the manifest only names the hub and the colouring field. One instanced mesh for
+the agents and one point cloud for the particles, so a few hundred agents and
+thousands of items in flight stay smooth. With reduced motion there are no
+particles and the agents move without easing.
+
+```sh
+# in agent-neuron-demos, with this page open at /?attach
+npm run demo feed -- --agents 120 --posts 480 --every 50 --mode feed
+npm run demo feed -- --agents 32 --posts 160 --every 60     # broadcast, then the feed
+```
+
 ## Check
 
 ```sh

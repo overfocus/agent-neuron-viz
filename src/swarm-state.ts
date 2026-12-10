@@ -1,0 +1,165 @@
+// What the swarm view knows about a run, read off its events and nothing else.
+// A swarm is a hub (one neuron every signal passes through) and the agents it
+// shows things to. Each signal out of the hub carries an item whose `key`
+// field (a topic, say) colours it; an agent's answer that carries the same
+// field is a "take": the agent picked the item up. From those alone come the
+// picture's numbers: what each agent was shown, what it took, how many items
+// were taken twice or more, which went untaken, and how far each agent has
+// specialised. Pure, so it is tested without a page.
+import type { TraceEvent } from "./types.ts";
+
+export interface SwarmHint {
+  /** The neuron every item passes through on its way to the agents. */
+  hub: string;
+  /** The payload field that colours an item: its topic. */
+  key: string;
+  /** Every value the key can take, in a fixed order: the palette follows it. */
+  keys: string[];
+  /** The payload field that names an item (default "id"). */
+  item?: string;
+}
+
+/** An agent is a specialist once this share of its takes is on one key... */
+export const SPECIALIST_SHARE = 0.5;
+/** ...and it has taken at least this many. */
+export const SPECIALIST_MIN = 3;
+
+export interface Specialty {
+  key: string | null;
+  share: number;
+  takes: number;
+}
+
+export type SwarmEffect =
+  | { kind: "post"; from: string; key: string | null }
+  | { kind: "show"; to: string; key: string | null }
+  | { kind: "take"; agent: string; key: string | null }
+  | { kind: "pass"; agent: string };
+
+const data = (ev: TraceEvent): Record<string, unknown> | null => {
+  const p = ev.payload;
+  return p && p.type === "json" && p.data && typeof p.data === "object" && !Array.isArray(p.data) ? (p.data as Record<string, unknown>) : null;
+};
+
+export class SwarmState {
+  readonly agents: string[];
+  readonly index = new Map<string, number>();
+  shown: number[];
+  takes: Map<string, number>[];
+  items = new Set<string>();
+  takers = new Map<string, number>();
+
+  constructor(
+    agents: string[],
+    readonly hint: SwarmHint,
+  ) {
+    this.agents = agents;
+    agents.forEach((a, i) => this.index.set(a, i));
+    this.shown = agents.map(() => 0);
+    this.takes = agents.map(() => new Map());
+  }
+
+  reset(): void {
+    this.shown = this.agents.map(() => 0);
+    this.takes = this.agents.map(() => new Map());
+    this.items.clear();
+    this.takers.clear();
+  }
+
+  /** Apply one event; return what happened in it, for the picture to animate. */
+  event(ev: TraceEvent): SwarmEffect[] {
+    const d = data(ev);
+    const key = d && typeof d[this.hint.key] === "string" ? (d[this.hint.key] as string) : null;
+    const item = d ? d[this.hint.item ?? "id"] : undefined;
+    const out: SwarmEffect[] = [];
+    if (ev.type === "signal" && ev.to?.includes(this.hint.hub) && ev.from && !this.index.has(ev.from)) {
+      if (typeof item === "string") this.items.add(item);
+      out.push({ kind: "post", from: ev.from, key });
+    } else if (ev.type === "signal" && ev.from === this.hint.hub) {
+      for (const to of ev.to ?? []) {
+        const i = this.index.get(to);
+        if (i === undefined) continue;
+        this.shown[i]++;
+        out.push({ kind: "show", to, key });
+      }
+    } else if (ev.type === "answer" && ev.from && this.index.has(ev.from) && key) {
+      const t = this.takes[this.index.get(ev.from)!];
+      t.set(key, (t.get(key) ?? 0) + 1);
+      if (typeof item === "string" || typeof d?.post === "string") {
+        const id = (typeof d?.post === "string" ? d.post : item) as string;
+        this.takers.set(id, (this.takers.get(id) ?? 0) + 1);
+      }
+      out.push({ kind: "take", agent: ev.from, key });
+    } else if (ev.type === "quiet" && ev.from && this.index.has(ev.from)) {
+      out.push({ kind: "pass", agent: ev.from });
+    }
+    return out;
+  }
+
+  specialty(agent: string): Specialty {
+    const t = this.takes[this.index.get(agent) ?? -1];
+    if (!t || !t.size) return { key: null, share: 0, takes: 0 };
+    let total = 0;
+    let best: [string, number] = ["", 0];
+    for (const [k, n] of t) {
+      total += n;
+      if (n > best[1] || (n === best[1] && this.hint.keys.indexOf(k) < this.hint.keys.indexOf(best[0]))) best = [k, n];
+    }
+    return { key: best[0], share: best[1] / total, takes: total };
+  }
+
+  isSpecialist(s: Specialty): boolean {
+    return s.share >= SPECIALIST_SHARE && s.takes >= SPECIALIST_MIN;
+  }
+
+  /** The numbers the panel shows. */
+  stats() {
+    const shown = this.shown.reduce((a, b) => a + b, 0);
+    const takes = [...this.takers.values()].reduce((a, b) => a + b, 0);
+    const specialists = new Map(this.hint.keys.map((k) => [k, 0]));
+    let shares = 0;
+    let withTakes = 0;
+    for (const a of this.agents) {
+      const s = this.specialty(a);
+      if (!s.takes) continue;
+      withTakes++;
+      shares += s.share;
+      if (this.isSpecialist(s) && s.key) specialists.set(s.key, (specialists.get(s.key) ?? 0) + 1);
+    }
+    return {
+      items: this.items.size,
+      shown,
+      shownPerAgent: this.agents.length ? shown / this.agents.length : 0,
+      takes,
+      twice: [...this.takers.values()].filter((n) => n > 1).length,
+      untaken: Math.max(0, this.items.size - this.takers.size),
+      meanShare: withTakes ? shares / withTakes : 0,
+      specialists,
+    };
+  }
+}
+
+/** n directions spread evenly over a sphere (the Fibonacci lattice): where agents sit at rest. */
+export function fibonacci(n: number): [number, number, number][] {
+  const out: [number, number, number][] = [];
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < n; i++) {
+    const y = n === 1 ? 0 : 1 - (2 * (i + 0.5)) / n;
+    const r = Math.sqrt(1 - y * y);
+    out.push([Math.cos(golden * i) * r, y, Math.sin(golden * i) * r]);
+  }
+  return out;
+}
+
+/**
+ * Where an agent drifts to: from its own resting direction toward its
+ * specialty's anchor, as far as it has specialised beyond chance. On the unit
+ * sphere; the scene scales it.
+ */
+export function drift(home: [number, number, number], anchor: [number, number, number] | null, share: number, keys: number): [number, number, number] {
+  const chance = 1 / Math.max(1, keys);
+  const k = anchor ? Math.max(0, Math.min(1, (share - chance) / (0.75 - chance))) * 0.85 : 0;
+  const v = home.map((h, i) => h * (1 - k) + (anchor ? anchor[i] : 0) * k) as [number, number, number];
+  const len = Math.hypot(...v) || 1;
+  return v.map((x) => x / len) as [number, number, number];
+}

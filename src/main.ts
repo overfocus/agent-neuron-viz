@@ -2,6 +2,8 @@ import "./style.css";
 import { layout } from "./layout.ts";
 import { Player } from "./player.ts";
 import { EVENT_COLORS, KIND_COLORS, NetworkScene } from "./scene.ts";
+import { SwarmScene } from "./swarm.ts";
+import type { SwarmHint } from "./swarm-state.ts";
 import type { DescribeBody, Diagnostic, JobState, NetworkDesc, TraceEvent } from "./types.ts";
 import { trips } from "./walk.ts";
 
@@ -27,16 +29,31 @@ const scene = new NetworkScene($("#stage"), (key) => {
   selected = key;
   renderSelected();
 });
+// The swarm view (a hub and its many agents) takes the stage when a demo's
+// manifest asks for it; every other run is drawn as a network.
+const swarm = new SwarmScene($("#stage"));
 const player = new Player({
   fire(ev, instant) {
-    scene.event(ev, instant);
+    if (swarm.active) swarm.event(ev, instant);
+    else scene.event(ev, instant);
     if (!instant) logEvent(ev);
   },
   reset() {
+    if (swarm.active) swarm.reset();
     scene.resetActivity();
     log.replaceChildren();
   },
 });
+
+function useSwarm(on: boolean) {
+  if (on === swarm.active) return;
+  if (!on) {
+    swarm.setActive(false);
+    swarm.clear();
+  }
+  scene.setActive(!on);
+  document.body.classList.toggle("swarm", on);
+}
 
 function status(text: string, error = false) {
   stateEl.textContent = text;
@@ -325,6 +342,7 @@ scrub.addEventListener("input", () => {
 speedSel.addEventListener("change", () => {
   player.speed = Number(speedSel.value);
   scene.speed = player.speed;
+  swarm.speed = player.speed;
 });
 networkSel.addEventListener("change", () => {
   history.replaceState(null, "", `?network=${encodeURIComponent(networkSel.value)}`);
@@ -361,6 +379,8 @@ interface AttachedRun {
     walk?: string[];
     /** The network file's ground (SPEC 4.5), announced so the trail glow ages as the engine does. */
     ground?: { evaporate?: number };
+    /** Draw the run as a swarm: which neuron is the hub, and which payload field colours an item. */
+    swarm?: SwarmHint;
   };
   describe: { body: DescribeBody; isError: boolean };
 }
@@ -385,9 +405,17 @@ function attach() {
     }
     current = body.network;
     people = r.manifest.people ?? [];
-    scene.setEvaporate(r.manifest.ground?.evaporate ?? 0);
-    scene.show(layout(body.network));
-    scene.setWalkers(r.manifest.walk ?? []);
+    const hint = r.manifest.swarm;
+    if (hint && body.network.neurons.some((n) => n.id === hint.hub)) {
+      useSwarm(true);
+      scene.clear();
+      swarm.show(body.network, hint, r.manifest.title ?? r.manifest.demo);
+    } else {
+      useSwarm(false);
+      scene.setEvaporate(r.manifest.ground?.evaporate ?? 0);
+      scene.show(layout(body.network));
+      scene.setWalkers(r.manifest.walk ?? []);
+    }
     renderAbout(body.network, [], body.warnings);
     renderPeople(people);
     events = [];
@@ -436,7 +464,7 @@ function renderPeople(people: AttachedRun["manifest"]["people"]) {
 }
 
 // Dev only: a handle for browser checks.
-if (import.meta.env.DEV) Object.assign(window, { __viz: { scene, player } });
+if (import.meta.env.DEV) Object.assign(window, { __viz: { scene, player, swarm } });
 
 renderLegend();
 requestAnimationFrame(loop);
