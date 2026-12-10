@@ -137,6 +137,13 @@ export class NetworkScene {
     this.renderer.setAnimationLoop((now) => this.frame(now));
   }
 
+  /** Hand the stage to another view (the swarm), or take it back. */
+  setActive(on: boolean): void {
+    this.renderer.domElement.style.display = on ? "" : "none";
+    this.labels.domElement.style.display = on ? "" : "none";
+    this.renderer.setAnimationLoop(on ? (now) => this.frame(now) : null);
+  }
+
   /** Draw a network, replacing whatever was shown. */
   show(layout: Layout): void {
     this.clear();
