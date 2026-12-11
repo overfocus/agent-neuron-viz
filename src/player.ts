@@ -26,8 +26,11 @@ export class Player {
 
   constructor(private hooks: PlayerHooks) {}
 
+  /** Play on at least this long (side by side: the other run may last longer). */
+  holdUntil = 0;
+
   get duration(): number {
-    return this.events.length ? this.events[this.events.length - 1].t : 0;
+    return Math.max(this.holdUntil, this.events.length ? this.events[this.events.length - 1].t : 0);
   }
 
   get fired(): number {
@@ -118,6 +121,16 @@ export class Player {
       this.time = this.duration;
       this.playing = false;
     }
+  }
+
+  /**
+   * Track another player's playhead (side by side): play up to `t`, or seek
+   * back to it when it went back.
+   */
+  syncTo(t: number): void {
+    if (t < this.time) return this.seek(t);
+    this.time = t;
+    this.advance(false);
   }
 
   seek(t: number): void {
