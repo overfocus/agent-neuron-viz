@@ -65,8 +65,11 @@ afterAll(async () => {
   rmSync(demos, { recursive: true, force: true });
 });
 
-/** SSE records until `until` arrives (the attach stream never ends by itself). */
-async function sseUntil(url: string, until: string): Promise<{ event: string; data: any }[]> {
+/**
+ * SSE records until the `times`-th `until` arrives (the attach stream never
+ * ends by itself). `seen` is told of each record as it comes.
+ */
+async function sseUntil(url: string, until: string, times = 1, seen?: (r: { event: string; data: any }) => void): Promise<{ event: string; data: any }[]> {
   const ac = new AbortController();
   const res = await fetch(url, { signal: ac.signal });
   const reader = res.body!.getReader();
@@ -80,8 +83,10 @@ async function sseUntil(url: string, until: string): Promise<{ event: string; da
     text = blocks.pop() ?? "";
     for (const b of blocks) {
       const event = /^event: (.*)$/m.exec(b)?.[1] ?? "message";
-      out.push({ event, data: JSON.parse(/^data: (.*)$/m.exec(b)?.[1] ?? "null") });
-      if (event === until) {
+      const rec = { event, data: JSON.parse(/^data: (.*)$/m.exec(b)?.[1] ?? "null") };
+      out.push(rec);
+      seen?.(rec);
+      if (event === until && --times === 0) {
         ac.abort();
         return out;
       }
@@ -105,6 +110,23 @@ describe.skipIf(!ready)("attach", () => {
     // The stream is the trace, event for event (SPEC 9.1).
     expect(streamed.length).toBe(done.data.trace_events.length);
     expect(streamed.some((e: { type: string }) => e.type === "answer")).toBe(true);
+  }, 20000);
+
+  it("finishes a run that ended between two looks before it follows the next one", async () => {
+    // A demo that runs twice back to back (the feed demo: broadcast, then feed)
+    // can replace current.json before the bridge has seen the first run end.
+    const manifest = path.join(demos, "runs", "current.json");
+    const run = path.join(demos, "runs", "tiny");
+    const files = { network: path.join(run, "tiny.network.json"), stream: path.join(run, "stream.jsonl"), trace: path.join(run, "trace.json") };
+    writeFileSync(manifest, JSON.stringify({ demo: "tiny", title: "First", ...files, started: 100, ended: false }));
+    const records = await sseUntil(`${base}/api/attach`, "done", 2, (r) => {
+      // The first run is announced as still going; the second replaces it, already ended.
+      if (r.event === "run" && r.data.manifest.title === "First")
+        writeFileSync(manifest, JSON.stringify({ demo: "tiny", title: "Second", ...files, started: 200, ended: true, code: 0 }));
+    });
+    const kinds = records.map((r) => (r.event === "run" ? `run:${r.data.manifest.title}` : r.event)).filter((k) => k !== "events" && k !== "waiting");
+    expect(kinds).toEqual(["run:First", "done", "run:Second", "done"]);
+    expect(records.find((r) => r.event === "done")!.data.trace_events.length).toBeGreaterThan(0);
   }, 20000);
 
   it("refuses a manifest that names a file outside the demos checkout", async () => {

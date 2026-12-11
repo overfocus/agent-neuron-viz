@@ -157,11 +157,39 @@ export function createBridge(opts: BridgeOptions) {
     let pos = 0;
     let buf = "";
     let finished = false;
+    /** The run being followed, as its manifest last read. */
+    let following: Manifest | null = null;
+    /** Send what the run's stream has gained since the last look. */
+    const flush = async (m: Manifest) => {
+      const text = await readFile(demoFile(m.stream)).catch(() => Buffer.alloc(0));
+      if (text.length <= pos) return;
+      buf += text.subarray(pos).toString("utf8");
+      pos = text.length;
+      const lines = buf.split("\n");
+      buf = lines.pop() ?? "";
+      const events = lines.filter((l) => l.trim()).map((l) => JSON.parse(l));
+      if (events.length) send("events", { events });
+    };
+    /** Send the run's end: the trace's events, whole. */
+    const finish = async (m: Manifest) => {
+      finished = true;
+      const c = await mcp();
+      const t = await c.callTool<{ events?: unknown[] }>("read_trace", { path: demoFile(m.trace) });
+      send("done", { code: m.code, trace_events: t.isError ? undefined : t.body.events });
+    };
     send("waiting", { manifest: manifestPath });
     while (!closed) {
       try {
         const m = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
         if (m.started !== started) {
+          // A demo that runs twice back to back can announce the next run
+          // before this loop saw the last one end: finish that one first, from
+          // its own files (its trace is written: a harness starts the next run
+          // only once the last one is done).
+          if (following && !finished) {
+            await flush(following);
+            await finish(following);
+          }
           started = m.started;
           pos = 0;
           buf = "";
@@ -170,22 +198,9 @@ export function createBridge(opts: BridgeOptions) {
           const described = await c.callTool("describe_network", { file: demoFile(m.network) });
           send("run", { manifest: m, describe: described });
         }
-        const streamFile = demoFile(m.stream);
-        const text = await readFile(streamFile).catch(() => Buffer.alloc(0));
-        if (text.length > pos) {
-          buf += text.subarray(pos).toString("utf8");
-          pos = text.length;
-          const lines = buf.split("\n");
-          buf = lines.pop() ?? "";
-          const events = lines.filter((l) => l.trim()).map((l) => JSON.parse(l));
-          if (events.length) send("events", { events });
-        }
-        if (m.ended && !finished) {
-          finished = true;
-          const c = await mcp();
-          const t = await c.callTool<{ events?: unknown[] }>("read_trace", { path: demoFile(m.trace) });
-          send("done", { code: m.code, trace_events: t.isError ? undefined : t.body.events });
-        }
+        following = m;
+        await flush(m);
+        if (m.ended && !finished) await finish(m);
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== "ENOENT") send("problem", { message: (e as Error).message });
       }
