@@ -186,6 +186,27 @@ dl.stats dd { margin: 0; font-variant-numeric: tabular-nums; }
 .swarm-decisions li.passed b { color: var(--muted); font-weight: 400; }
 .swarm-decisions li.took b { color: var(--accent); }
 .swarm-decisions .nums { grid-column: 2 / -1; font-family: var(--mono); color: var(--muted); }
+/* Following a post: the caption under the swarm, the button that starts and ends it, and a label per program. */
+.swarm-caption {
+  position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 3; max-width: min(640px, calc(100% - 40px)); margin: 0;
+  padding: 10px 16px; background: rgba(5, 7, 10, 0.88); border: 1px solid var(--border); border-radius: 8px; font-size: 16px; text-align: center;
+}
+.swarm-caption[hidden], .swarm-follow[hidden] { display: none; }
+.swarm-follow {
+  position: absolute; top: 12px; right: 12px; z-index: 3; padding: 6px 12px; border-radius: 6px; cursor: pointer;
+  background: rgba(5, 7, 10, 0.82); color: var(--cyan); border: 1px solid var(--cyan); font: 600 13px var(--mono);
+}
+.swarm-caption p { margin: 0; }
+.swarm-caption table { margin: 6px auto 0; border-collapse: collapse; font: 12px var(--mono); text-align: left; }
+.swarm-caption td { padding: 1px 8px; }
+.swarm-caption tr.took td:nth-child(2) { color: var(--accent); }
+.swarm-caption tr.passed td:nth-child(2) { color: var(--muted); }
+.swarm-caption td:nth-child(3) { color: var(--muted); }
+.swarm-decision { font-family: var(--mono); font-size: 12px; color: var(--cyan); background: var(--label-bg); padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
+.swarm-decision.took { color: var(--accent); border: 1px solid var(--accent); }
+.swarm-decision.passed { color: var(--muted); }
+.swarm-decisions li[data-item] { cursor: pointer; }
+.swarm-decisions li[data-item]:hover .what { text-decoration: underline; }
 .swarm-selected { font-family: var(--mono); font-size: 12px; color: var(--cyan); background: var(--label-bg); padding: 1px 6px; border-radius: 4px; border: 1px solid var(--cyan); }
 .swarm-hud .swarm-pulse strong { font-family: var(--mono); font-size: 18px; color: var(--cyan); }
 .swarm-hud dl { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; margin: 0 0 8px; }

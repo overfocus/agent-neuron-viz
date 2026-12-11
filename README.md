@@ -114,6 +114,14 @@ others), and its last eight decisions. A take shows the numbers it carried in
 its payload, when the program sends them (the feed demo sends its share,
 chance and roll); a pass is a quiet reply and carries none.
 
+**Follow a post** (the button over the swarm, or a decision in a program's
+panel) holds the run and plays one item's story slowly with captions, read
+off the run's events (`src/follow.ts`, tested): it comes in, the hub sends it
+to n of the programs (named, when few), each decides, and each decision shows
+by its program with the numbers in a table under it, while everything else
+fades back. Then the run carries on as it was. Escape or "Back to the run"
+ends it early. Not while a run is coming in live.
+
 Everything it draws comes from the run's events (`src/swarm-state.ts`, tested);
 the manifest only names the hub and the colouring field. One instanced mesh for
 the agents; the particles are flown by the GPU (`src/particles.ts`): each is

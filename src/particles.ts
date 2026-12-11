@@ -58,6 +58,8 @@ export interface Spawn {
   /** How far the path bows upward at its middle. */
   arc?: number;
   size?: number;
+  /** Part of the story being followed: it stays lit while the rest fades. */
+  followed?: boolean;
 }
 
 /** Tail copies, each further behind (a share of the flight) and fainter. */
@@ -90,11 +92,13 @@ uniform float uLag;
 uniform float uSize;
 uniform float uScale;
 uniform sampler2D uAgents;
+uniform float uFocus;
+uniform float uExposure;
 attribute vec3 aFrom;
 attribute vec3 aTo;
 attribute vec4 aMeta; // start, duration, from agent, to agent (-1: the fixed point)
 attribute vec3 aColor;
-attribute vec2 aShape; // arc, size
+attribute vec3 aShape; // arc, size, followed (1: part of the story being followed)
 varying vec3 vColor;
 varying float vAlpha;
 
@@ -117,9 +121,12 @@ void main() {
   p.y += sin(3.14159265 * k) * aShape.x;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = aShape.y * uSize * uScale / -mv.z;
+  float lit = aShape.z > 0.5 ? 1.0 : 0.0;
+  gl_PointSize = aShape.y * uSize * uScale / -mv.z * mix(1.0, 1.0 + lit, uFocus);
   vColor = aColor;
-  vAlpha = min(1.0, k / 0.15) * min(1.0, (1.0 - k) / 0.12) * mix(0.2, 1.0, smoothstep(1.5, ${CORE}.0, length(p)));
+  // While a story is followed, everything else fades back.
+  // ...and the followed story is drawn at full strength, however busy the air (the fragment applies the exposure).
+  vAlpha = mix(1.0, mix(0.08, 1.0 / max(uExposure, 0.01), lit), uFocus) * min(1.0, k / 0.15) * min(1.0, (1.0 - k) / 0.12) * mix(0.2, 1.0, smoothstep(1.5, ${CORE}.0, length(p)));
 }
 `;
 
@@ -156,7 +163,7 @@ export class Particles {
   constructor(readonly cap: number) {
     this.ring = new Ring(cap);
     const attr = (size: number) => new THREE.BufferAttribute(new Float32Array(cap * size), size).setUsage(THREE.DynamicDrawUsage);
-    this.attrs = { aFrom: attr(3), aTo: attr(3), aMeta: attr(4), aColor: attr(3), aShape: attr(2) };
+    this.attrs = { aFrom: attr(3), aTo: attr(3), aMeta: attr(4), aColor: attr(3), aShape: attr(3) };
     // A position attribute three.js counts vertices by; the shader does not read it.
     this.geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(cap * 3), 3));
     for (const [name, a] of Object.entries(this.attrs)) this.geo.setAttribute(name, a);
@@ -171,6 +178,7 @@ export class Particles {
           uSize: { value: t.size },
           uFade: { value: t.fade },
           uExposure: { value: 1 },
+          uFocus: { value: 0 },
           uScale: { value: 400 },
           uAgents: { value: this.agentTex },
         },
@@ -210,7 +218,7 @@ export class Particles {
     aTo.setXYZ(i, t.x, t.y, t.z);
     aMeta.setXYZW(i, s.start, s.duration, s.fromAgent ?? -1, s.toAgent ?? -1);
     aColor.setXYZ(i, s.color.r, s.color.g, s.color.b);
-    aShape.setXY(i, s.arc ?? 0, s.size ?? 1);
+    aShape.setXYZ(i, s.arc ?? 0, s.size ?? 1, s.followed ? 1 : 0);
     // The tail's last copy lands this long after the head.
     this.landings.push(s.start + s.duration * (1 + TRAIL[TRAIL.length - 1].lag));
   }
@@ -245,6 +253,11 @@ export class Particles {
   /** How many particles were in the air at the last frame. */
   get inFlight(): number {
     return this.air;
+  }
+
+  /** How far the rest fades for a followed story: 0 none, 1 all the way. */
+  setFocus(f: number): void {
+    for (const m of this.materials) m.uniforms.uFocus.value = f;
   }
 
   /** The exposure the last frame drew at. */
