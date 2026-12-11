@@ -565,10 +565,86 @@ swarm.followHooks = {
   },
 };
 
+// -- Static scenarios: a kept run from a JSON file, with no engine and no bridge ----
+//
+// A page that cannot host the bridge (a static site, a share card, a talk) can
+// still show a run: `?scenario=<url>` fetches one file -- the run's own network
+// and manifest hint, and its trace -- draws it, and plays it. Nothing here
+// invents data. Side-by-side works too: a scenario's `side` is the run it is
+// compared with, on the same clock.
+
+interface StaticScenario {
+  title: string;
+  network: NetworkDesc;
+  swarm: SwarmHint;
+  events: TraceEvent[];
+  /** Start at once (default true); a page may prefer to wait for a click. */
+  autoplay?: boolean;
+}
+
+/** A scenario file, or the same gzipped (a broadcast trace is many megabytes of JSON): read it either way. */
+async function readScenario(url: string): Promise<StaticScenario> {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url}: ${r.status} ${r.statusText}`);
+  let text: string;
+  if (url.endsWith(".gz") || url.includes(".gz?")) {
+    if (typeof DecompressionStream === "undefined") throw new Error("this browser cannot unwind a gzipped scenario");
+    text = await new Response(r.body!.pipeThrough(new DecompressionStream("gzip"))).text();
+  } else {
+    text = await r.text();
+  }
+  return JSON.parse(text) as StaticScenario;
+}
+
+function showScenario(s: StaticScenario): void {
+  if (!s.network.neurons.some((n) => n.id === s.swarm.hub)) throw new Error("the hub the scenario names is not in its network");
+  current = s.network;
+  useSwarm(true);
+  scene.clear();
+  swarm.show(s.network, s.swarm, s.title);
+  renderAbout(s.network, [], []);
+  player.load(s.events);
+  speedSel.value = "1";
+  player.playing = s.autoplay !== false;
+  status(`${s.title}: ${s.events.length.toLocaleString()} events, replayed from the trace`);
+}
+
+async function playScenario(url: string, sideUrl: string | null): Promise<void> {
+  document.body.classList.add("attached", "static");
+  for (const el of [networkSel, inputsSel, runBtn]) (el.closest("label") ?? el).setAttribute("hidden", "");
+  status("Loading the run…");
+  const s = await readScenario(url);
+  showScenario(s);
+  // The comparison is the bigger file and the second thing to arrive: the run is already playing while it loads.
+  if (sideUrl) {
+    try {
+      const side = await readScenario(sideUrl);
+      setSide({ demo: "scenario", title: side.title, network: side.network, hint: side.swarm, events: side.events });
+      status(`${s.title}: replayed from the trace, beside ${side.title}`);
+    } catch (e) {
+      status(`The comparison did not load: ${(e as Error).message}`, true);
+    }
+  }
+}
+
+// A page that embeds the viewer (the static scenario on a site) can start and stop it as the picture comes into view.
+window.addEventListener("message", (e: MessageEvent) => {
+  if (e.source !== window.parent) return;
+  if (e.data === "play") {
+    // A finished run starts again; one that is mid-flight keeps its place.
+    if (player.time >= player.duration) player.seek(0);
+    player.playing = true;
+  } else if (e.data === "pause") {
+    player.playing = false;
+  }
+});
+
 // Dev only: a handle for browser checks.
 if (import.meta.env.DEV) Object.assign(window, { __viz: { scene, player, swarm } });
 
 renderLegend();
 requestAnimationFrame(loop);
-if (new URLSearchParams(location.search).has("attach")) attach();
+const params = new URLSearchParams(location.search);
+if (params.get("scenario")) playScenario(params.get("scenario")!, params.get("side")).catch((e) => status(`The scenario did not load: ${(e as Error).message}`, true));
+else if (params.has("attach")) attach();
 else loadLists().catch((e) => status(`The bridge is not answering: ${(e as Error).message}`, true));

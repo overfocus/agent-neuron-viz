@@ -159,6 +159,10 @@ dl.stats dd { margin: 0; font-variant-numeric: tabular-nums; }
 .swarm-pane { position: absolute; inset: 0; pointer-events: none; }
 .swarm-pane > canvas, .swarm-pane .swarm-inspect, .swarm-pane .swarm-follow { pointer-events: auto; }
 .swarm-pane.side { display: none; }
+/* A static scenario embedded on another page: the panes are the picture, and the page carries the words. */
+body.static main { grid-template-columns: 1fr; }
+body.static #panel { display: none; }
+
 body.swarm-split .swarm-pane.main { left: 50%; }
 body.swarm-split .swarm-pane.side { display: block; right: 50%; border-right: 1px solid var(--border); }
 body.swarm-split .swarm-hud { width: min(232px, calc(100% - 24px)); font-size: 12px; padding: 8px 10px; }
