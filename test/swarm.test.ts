@@ -67,3 +67,29 @@ describe("placement", () => {
     expect(Math.hypot(...far)).toBeCloseTo(1, 6);
   });
 });
+
+describe("Ring (the GPU particles' slots)", () => {
+  it("reports one range, two when the writes wrap, and the whole buffer when they lap it", async () => {
+    const { Ring } = await import("../src/particles.ts");
+    const r = new Ring(8);
+    expect(r.take()).toEqual([]);
+    for (let i = 0; i < 3; i++) r.slot();
+    expect(r.take()).toEqual([[0, 3]]);
+    const slots = Array.from({ length: 7 }, () => r.slot());
+    expect(slots).toEqual([3, 4, 5, 6, 7, 0, 1]); // the oldest slots are reused
+    expect(r.take()).toEqual([[3, 5], [0, 2]]);
+    for (let i = 0; i < 20; i++) r.slot();
+    expect(r.take()).toEqual([[0, 8]]);
+    r.reset();
+    expect(r.slot()).toBe(0);
+  });
+
+  it("exposure: full strength for a quiet feed, dimmer as the air fills, never dark", async () => {
+    const { exposure } = await import("../src/particles.ts");
+    expect(exposure(0)).toBe(1);
+    expect(exposure(2500)).toBe(1);
+    expect(exposure(10000)).toBeCloseTo(0.5);
+    expect(exposure(40000)).toBeCloseTo(0.25);
+    expect(exposure(1e7)).toBe(0.12);
+  });
+});

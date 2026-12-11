@@ -366,6 +366,7 @@ let panelAt = 0;
 function loop(now: number) {
   player.tick(now, now - last);
   last = now;
+  swarm.running = player.playing;
   scene.aging(player.time);
   if (scene.walking.size) scene.walk(player.time);
   syncTimeline();
