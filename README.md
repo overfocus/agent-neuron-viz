@@ -103,9 +103,14 @@ taken, the top-topic share against chance, and the specialists per topic.
 
 Everything it draws comes from the run's events (`src/swarm-state.ts`, tested);
 the manifest only names the hub and the colouring field. One instanced mesh for
-the agents and one point cloud for the particles, so a few hundred agents and
-thousands of items in flight stay smooth. With reduced motion there are no
-particles and the agents move without easing.
+the agents; the particles are flown by the GPU (`src/particles.ts`): each is
+written once when it is spawned and its shader works out where it is from the
+particles' clock, with a fading tail and a bloom pass over the scene. A 120-agent
+broadcast keeps about 17,000 in the air at 60 fps, and 42,000 still hold 60 fps.
+The particles dim as the air fills (auto-exposure), so a broadcast keeps its
+colours and a feed its brightness, and their clock stops when the player
+pauses, so a paused frame holds every particle mid-flight. With reduced motion
+there are no particles and the agents move without easing.
 
 ```sh
 # in agent-neuron-demos, with this page open at /?attach

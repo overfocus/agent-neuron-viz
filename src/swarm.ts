@@ -6,13 +6,19 @@
 // specialists gather into coloured clusters while the run plays. A broadcast is
 // a blizzard; a feed is a few clean threads.
 //
-// Hundreds of agents and thousands of particles: one instanced mesh for the
-// agents, one point cloud for the particles, one line set for the spokes, and
-// eight labels. Everything it draws comes from the run's events (SwarmState);
+// Hundreds of agents and a hundred thousand particles: one instanced mesh for
+// the agents, particles the GPU flies (particles.ts) with a tail each, one line
+// set for the spokes, and eight labels, all through a bloom pass so the traffic
+// glows. Everything it draws comes from the run's events (SwarmState);
 // the demo's manifest only says which neuron is the hub and which field colours.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
+import { Particles } from "./particles.ts";
 import { drift, fibonacci, SwarmState, type SwarmEffect, type SwarmHint } from "./swarm-state.ts";
 import type { NetworkDesc, TraceEvent } from "./types.ts";
 
@@ -21,20 +27,12 @@ export const TOPIC_COLORS = ["#39ff00", "#22d3ee", "#f472b6", "#facc15", "#a78bf
 const IDLE = new THREE.Color("#4b5563");
 const RADIUS = 30;
 const SOURCE_AT = new THREE.Vector3(0, RADIUS * 1.7, 0);
-const MAX_PARTICLES = 16000;
+/** Particles in the air at once: a broadcast of 120 agents keeps about 20,000 up at 1x. */
+const MAX_PARTICLES = 1 << 17;
 const FLIGHT_MS = 900;
 const FLASH_MS = 650;
-
-interface Particle {
-  from: THREE.Vector3;
-  /** An agent index to fly to (its position moves), or -1 for the hub. */
-  to: number;
-  toFixed?: THREE.Vector3;
-  start: number;
-  color: THREE.Color;
-  arc: number;
-  size: number;
-}
+/** World units across for a particle of size 1 (the old point cloud's size). */
+const PARTICLE_SIZE = 2.2;
 
 export class SwarmScene {
   private renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -56,11 +54,18 @@ export class SwarmScene {
   private spokes: THREE.LineSegments | null = null;
   private hub: THREE.Mesh | null = null;
   private source: THREE.Mesh | null = null;
-  private points: THREE.Points;
-  private pGeo = new THREE.BufferGeometry();
-  private pPos = new Float32Array(MAX_PARTICLES * 3);
-  private pCol = new Float32Array(MAX_PARTICLES * 3);
-  private particles: Particle[] = [];
+  private particles = new Particles(MAX_PARTICLES);
+  /**
+   * The particles' clock (ms): it runs only while the run plays, so a pause
+   * holds every particle where it is. It starts at 0, so a float in the
+   * shader keeps its precision.
+   */
+  private clock = 0;
+  private lastFrame = 0;
+  /** Whether the particles' clock runs: the player sets it. */
+  running = true;
+  private composer: EffectComposer;
+  private bloom: UnrealBloomPass;
   private anchorLabels: HTMLElement[] = [];
   private hubFlash = -Infinity;
   private hudAt = 0;
@@ -84,16 +89,16 @@ export class SwarmScene {
     sun.position.set(20, 40, 30);
     this.scene.add(sun, this.group);
     this.scene.fog = new THREE.FogExp2(0x05070a, 0.006);
+    // Drawn through the composer, the renderer's clear colour does not reach the screen; the scene's background does.
+    this.scene.background = new THREE.Color("#05070a");
 
-    this.pGeo.setAttribute("position", new THREE.BufferAttribute(this.pPos, 3).setUsage(THREE.DynamicDrawUsage));
-    this.pGeo.setAttribute("color", new THREE.BufferAttribute(this.pCol, 3).setUsage(THREE.DynamicDrawUsage));
-    this.pGeo.setDrawRange(0, 0);
-    this.points = new THREE.Points(
-      this.pGeo,
-      new THREE.PointsMaterial({ size: 2.2, map: dot(), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true }),
-    );
-    this.points.frustumCulled = false;
-    this.scene.add(this.points);
+    this.scene.add(this.particles.group);
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    // Strength, radius, threshold: idle grey agents stay matte; particles, flashes and the hub glow.
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.9, 0.4, 0.6);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
     new ResizeObserver(() => this.resize()).observe(container);
   }
 
@@ -184,8 +189,7 @@ export class SwarmScene {
         }
       });
     }
-    this.particles = [];
-    this.pGeo.setDrawRange(0, 0);
+    this.particles.reset();
     this.state = null;
     this.keyIndex.clear();
     this.agentsMesh = this.spokes = this.hub = this.source = null;
@@ -194,7 +198,7 @@ export class SwarmScene {
   /** Back to before any event. */
   reset(): void {
     this.state?.reset();
-    this.particles = [];
+    this.particles.reset();
     this.flashAt.fill(-Infinity);
     this.layoutAgents(true);
     this.renderHud(true);
@@ -210,13 +214,14 @@ export class SwarmScene {
 
   private animate(f: SwarmEffect, now: number): void {
     const st = this.state!;
+    const start = this.clock;
+    const duration = FLIGHT_MS / Math.max(0.25, Math.min(this.speed, 4));
     switch (f.kind) {
       case "post":
-        this.spawn({ from: SOURCE_AT.clone(), to: -1, toFixed: new THREE.Vector3(), start: now, color: this.c3(f.key), arc: 0, size: 1.4 });
+        this.particles.spawn({ from: SOURCE_AT, start, duration, color: this.c3(f.key), size: 1.6 });
         break;
       case "show": {
-        const i = st.index.get(f.to)!;
-        this.spawn({ from: new THREE.Vector3(), to: i, start: now, color: this.c3(f.key), arc: 0, size: 1 });
+        this.particles.spawn({ toAgent: st.index.get(f.to)!, start, duration, color: this.c3(f.key), size: 1 });
         this.hubFlash = now;
         break;
       }
@@ -224,7 +229,7 @@ export class SwarmScene {
         const i = st.index.get(f.agent)!;
         this.flashAt[i] = now;
         this.flashColor[i].set(this.colorOf(f.key));
-        this.spawn({ from: this.pos[i].clone(), to: -1, toFixed: new THREE.Vector3(), start: now, color: this.c3(f.key).multiplyScalar(1.6), arc: 6, size: 1.6 });
+        this.particles.spawn({ fromAgent: i, start, duration, color: this.c3(f.key).multiplyScalar(1.25), arc: 6, size: 1.7 });
         break;
       }
       case "pass":
@@ -232,9 +237,9 @@ export class SwarmScene {
     }
   }
 
-  private spawn(p: Particle): void {
-    if (this.particles.length >= MAX_PARTICLES) this.particles.shift();
-    this.particles.push(p);
+  /** Particles in the air at the last frame. */
+  inFlight(): number {
+    return this.particles.inFlight;
   }
 
   private colorOf(key: string | null): string {
@@ -283,27 +288,12 @@ export class SwarmScene {
   }
 
   private frame(now: number): void {
+    // A long gap (a background tab) is not flown through: the clock moves at most a few frames' worth.
+    if (this.running) this.clock += Math.min(100, Math.max(0, now - this.lastFrame));
+    this.lastFrame = now;
     this.layoutAgents(false, now);
-    const flight = FLIGHT_MS / Math.max(0.25, Math.min(this.speed, 4));
-    let n = 0;
-    const keep: Particle[] = [];
-    const at = new THREE.Vector3();
-    for (const p of this.particles) {
-      const k = (now - p.start) / flight;
-      if (k >= 1) continue;
-      keep.push(p);
-      const to = p.to >= 0 ? this.pos[p.to] : p.toFixed!;
-      at.lerpVectors(p.from, to, ease(k));
-      if (p.arc) at.y += Math.sin(Math.PI * k) * p.arc;
-      this.pPos.set([at.x, at.y, at.z], n * 3);
-      const fade = k < 0.15 ? k / 0.15 : 1;
-      this.pCol.set([p.color.r * fade, p.color.g * fade, p.color.b * fade], n * 3);
-      n++;
-    }
-    this.particles = keep;
-    this.pGeo.setDrawRange(0, n);
-    (this.pGeo.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
-    (this.pGeo.getAttribute("color") as THREE.BufferAttribute).needsUpdate = true;
+    this.particles.setAgents(this.pos);
+    this.particles.frame(this.clock, this.renderer.domElement.height * PARTICLE_SIZE);
     if (this.hub) {
       const k = Math.max(0, 1 - (now - this.hubFlash) / 300);
       const m = this.hub.material as THREE.MeshStandardMaterial;
@@ -321,7 +311,7 @@ export class SwarmScene {
       el.style.opacity = String(Math.max(0.12, Math.min(1, 0.55 + facing)));
     });
     this.controls.update();
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
     this.labels.render(this.scene, this.camera);
   }
 
@@ -381,11 +371,11 @@ export class SwarmScene {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.composer.setPixelRatio(this.renderer.getPixelRatio());
+    this.composer.setSize(w, h);
     this.labels.setSize(w, h);
   }
 }
-
-const ease = (k: number) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
 
 function label(text: string, cls: string, y: number): CSS2DObject {
   const el = document.createElement("div");
@@ -394,20 +384,4 @@ function label(text: string, cls: string, y: number): CSS2DObject {
   const o = new CSS2DObject(el);
   o.position.set(0, y, 0);
   return o;
-}
-
-/** A soft round dot for the particles. */
-function dot(): THREE.Texture {
-  const c = document.createElement("canvas");
-  c.width = c.height = 64;
-  const g = c.getContext("2d")!;
-  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grad.addColorStop(0, "rgba(255,255,255,1)");
-  grad.addColorStop(0.35, "rgba(255,255,255,0.7)");
-  grad.addColorStop(1, "rgba(255,255,255,0)");
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 64, 64);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
 }
