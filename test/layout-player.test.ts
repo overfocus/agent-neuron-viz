@@ -120,6 +120,31 @@ describe("player", () => {
     expect(fired).toEqual(["a", "late", "z"]);
   });
 
+  it("holdUntil: plays on past its own last event (side by side, the other run is longer)", () => {
+    const { p } = make();
+    p.load([ev(10, "a")]);
+    p.holdUntil = 50;
+    expect(p.duration).toBe(50);
+    p.playing = true;
+    p.tick(0, 30);
+    expect(p.playing).toBe(true);
+    p.tick(0, 30);
+    expect(p.playing).toBe(false);
+  });
+
+  it("syncTo: plays up to another playhead, and seeks back when it went back", () => {
+    const { p, fired, resets } = make();
+    p.load([ev(10, "a"), ev(20, "b"), ev(30, "c")]);
+    p.syncTo(25);
+    expect(fired).toEqual(["a", "b"]);
+    const before = resets();
+    p.syncTo(15); // the other player was scrubbed back
+    expect(resets()).toBe(before + 1);
+    expect(fired).toEqual(["a", "b", "a"]);
+    p.syncTo(40);
+    expect(fired).toEqual(["a", "b", "a", "b", "c"]);
+  });
+
   it("live append: merges a batch into what is still to play; a late event fires once, nothing refires", () => {
     const { p, fired } = make();
     p.startLive(0);

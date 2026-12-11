@@ -34,7 +34,64 @@ const scene = new NetworkScene($("#stage"), (key) => {
 });
 // The swarm view (a hub and its many agents) takes the stage when a demo's
 // manifest asks for it; every other run is drawn as a network.
-const swarm = new SwarmScene($("#stage"));
+// Side by side: when a swarm run follows a finished run of the same demo (the
+// feed demo's broadcast, then its feed, on the same posts), the earlier one
+// plays in a second pane on the left, on the same clock as the new one.
+const pane = (cls: string) => {
+  const el = document.createElement("div");
+  el.className = `swarm-pane ${cls}`;
+  $("#stage").append(el);
+  return el;
+};
+const swarm = new SwarmScene(pane("main"));
+const side = new SwarmScene(pane("side"));
+side.showFollow = false;
+const sidePlayer = new Player({
+  fire: (ev, instant) => side.event(ev, instant),
+  reset: () => side.reset(),
+});
+side.followHooks = {
+  events: () => sidePlayer.events,
+  time: () => sidePlayer.time,
+  // The main player holds both: the side pane neither pauses nor resumes it.
+  pause: () => false,
+  resume: () => {},
+};
+interface SwarmRun {
+  demo: string;
+  title: string;
+  network: NetworkDesc;
+  hint: SwarmHint;
+}
+/** The last swarm run seen to its end, to pair with the next one, and the one showing now. */
+let lastSwarm: (SwarmRun & { events: TraceEvent[] }) | null = null;
+let thisSwarm: SwarmRun | null = null;
+
+function setSide(pair: (SwarmRun & { events: TraceEvent[] }) | null) {
+  document.body.classList.toggle("swarm-split", !!pair);
+  if (!pair) {
+    player.holdUntil = 0;
+    swarm.partner = side.partner = null;
+    if (side.active) {
+      side.setActive(false);
+      side.clear();
+    }
+    return;
+  }
+  side.show(pair.network, pair.hint, pair.title);
+  sidePlayer.load(pair.events);
+  sidePlayer.playing = false;
+  // One clock for both: it runs until the longer of the two runs has played out.
+  player.holdUntil = sidePlayer.duration;
+  swarm.partner = side;
+  side.partner = swarm;
+}
+
+/** Both runs' swarms have the same programs and topics: they can be compared side by side. */
+function pairs(a: { network: NetworkDesc; hint: SwarmHint }, b: { network: NetworkDesc; hint: SwarmHint }): boolean {
+  const programs = (x: typeof a) => x.network.neurons.filter((n) => n.id !== x.hint.hub && n.kind !== "source").length;
+  return a.hint.hub === b.hint.hub && a.hint.keys.join() === b.hint.keys.join() && programs(a) === programs(b);
+}
 const player = new Player({
   fire(ev, instant) {
     if (swarm.active) swarm.event(ev, instant);
@@ -50,6 +107,7 @@ const player = new Player({
 });
 
 function useSwarm(on: boolean) {
+  if (!on) setSide(null);
   if (on === swarm.active) return;
   if (!on) {
     swarm.setActive(false);
@@ -368,6 +426,19 @@ function loop(now: number) {
   last = now;
   swarm.running = player.playing;
   swarm.canFollow = !player.live && player.events.length > 0;
+  if (side.active) {
+    sidePlayer.syncTo(player.time);
+    side.running = player.playing;
+    side.canFollow = swarm.canFollow;
+    side.speed = player.speed;
+    // One viewpoint for both: the pane dragged last leads, unless a post is being followed (each frames its own).
+    const lead = side.touchedAt > swarm.touchedAt ? side : swarm;
+    const other = lead === swarm ? side : swarm;
+    const mirror = !swarm.isFollowing && !side.isFollowing;
+    other.mirrored = mirror;
+    lead.mirrored = false;
+    if (mirror) other.setView(lead.view());
+  } else swarm.mirrored = false;
   scene.aging(player.time);
   if (scene.walking.size) scene.walk(player.time);
   syncTimeline();
@@ -423,8 +494,12 @@ function attach() {
       useSwarm(true);
       scene.clear();
       swarm.show(body.network, hint, r.manifest.title ?? r.manifest.demo);
+      const run: SwarmRun = { demo: r.manifest.demo, title: r.manifest.title ?? r.manifest.demo, network: body.network, hint };
+      thisSwarm = run;
+      setSide(lastSwarm && lastSwarm.demo === run.demo && pairs(lastSwarm, run) ? lastSwarm : null);
     } else {
       useSwarm(false);
+      thisSwarm = null;
       scene.setEvaporate(r.manifest.ground?.evaporate ?? 0);
       scene.show(layout(body.network));
       scene.setWalkers(r.manifest.walk ?? []);
@@ -451,6 +526,7 @@ function attach() {
     if (scene.walking.size) scene.setTrips(trips(all, scene.walking));
     player.update(all, true);
     player.endLive();
+    if (thisSwarm) lastSwarm = { ...thisSwarm, events: all };
     player.playing = player.time < player.duration;
     status(`${current?.name ?? "run"}: done, ${all.length} events${d.code ? ` (exit ${d.code})` : ""}. Waiting for the next run…`, !!d.code);
   });

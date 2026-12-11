@@ -155,6 +155,16 @@ dl.stats dd { margin: 0; font-variant-numeric: tabular-nums; }
 .label.walker.chosen { display: block; }
 
 /* The swarm view: the hub's run at scale. Its own canvas takes the stage; the panel floats over it. */
+/* Its panes: one over the whole stage, or two side by side (the earlier run on the left). Empty, they let clicks through to the network view. */
+.swarm-pane { position: absolute; inset: 0; pointer-events: none; }
+.swarm-pane > canvas, .swarm-pane .swarm-inspect, .swarm-pane .swarm-follow { pointer-events: auto; }
+.swarm-pane.side { display: none; }
+body.swarm-split .swarm-pane.main { left: 50%; }
+body.swarm-split .swarm-pane.side { display: block; right: 50%; border-right: 1px solid var(--border); }
+body.swarm-split .swarm-hud { width: min(232px, calc(100% - 24px)); font-size: 12px; padding: 8px 10px; }
+body.swarm-split .swarm-hud .muted, body.swarm-split .swarm-hud .swarm-bars { display: none; }
+body.swarm-split .swarm-hud .swarm-pulse strong { font-size: 15px; }
+body.swarm-split .swarm-caption { font-size: 14px; max-width: calc(100% - 24px); }
 .swarm-canvas { position: absolute; inset: 0; display: block; touch-action: none; }
 .swarm-hub-label { font-family: var(--pixel); font-size: 12px; color: var(--cyan); background: var(--label-bg); padding: 1px 6px; border-radius: 4px; }
 .swarm-topic { font: 600 12px var(--pixel); letter-spacing: 0.06em; color: var(--c); text-shadow: 0 0 8px var(--c); white-space: nowrap; transform: translateY(-14px); }
@@ -198,7 +208,7 @@ dl.stats dd { margin: 0; font-variant-numeric: tabular-nums; }
 }
 .swarm-caption p { margin: 0; }
 .swarm-caption table { margin: 6px auto 0; border-collapse: collapse; font: 12px var(--mono); text-align: left; }
-.swarm-caption td { padding: 1px 8px; }
+.swarm-caption td { padding: 1px 8px; white-space: nowrap; }
 .swarm-caption tr.took td:nth-child(2) { color: var(--accent); }
 .swarm-caption tr.passed td:nth-child(2) { color: var(--muted); }
 .swarm-caption td:nth-child(3) { color: var(--muted); }

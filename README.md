@@ -120,7 +120,22 @@ off the run's events (`src/follow.ts`, tested): it comes in, the hub sends it
 to n of the programs (named, when few), each decides, and each decision shows
 by its program with the numbers in a table under it, while everything else
 fades back. Then the run carries on as it was. Escape or "Back to the run"
-ends it early. Not while a run is coming in live.
+ends it early. Not while a run is coming in live. While it plays, the camera
+eases in on the hub and the programs it named, and back after; a drag hands
+the camera back.
+
+**Side by side.** When a swarm run follows a finished run of the same demo
+with the same programs and topics, as `npm run demo feed` runs broadcast and
+then the feed on the same posts, the earlier run plays in a second pane on the
+left, on the same clock (play, pause, scrub and speed move both; the clock runs
+until the longer run has played out) and from the same viewpoint (the pane
+dragged last leads). Following a post follows it in both: in a broadcast it
+goes to every program, in the feed to a few. The page must be open for both
+runs. The bridge finishes a run whose end it had not yet seen before it
+follows the next one, so back-to-back runs each arrive whole.
+
+The player runs at ¼× to 30×; particles fly no faster than at 4×, so a fast
+replay stays legible.
 
 Everything it draws comes from the run's events (`src/swarm-state.ts`, tested);
 the manifest only names the hub and the colouring field. One instanced mesh for

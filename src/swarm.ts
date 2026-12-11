@@ -62,6 +62,13 @@ export interface FollowHooks {
   resume(wasPlaying: boolean): void;
 }
 
+/** Where the camera eases to: a view (position and target), and how fast (share of the way per frame). */
+interface CameraGoal {
+  position: THREE.Vector3;
+  target: THREE.Vector3;
+}
+const CAMERA_EASE = 0.045;
+
 interface Following {
   story: Story;
   start: number;
@@ -98,6 +105,21 @@ export class SwarmScene {
   followHooks: FollowHooks | null = null;
   /** Whether a post can be followed now (not while a run is coming in live). */
   canFollow = false;
+  /** The camera eases toward this while a post is followed, and back to `cameraHome` after; a drag hands it back to the person. */
+  private cameraGoal: CameraGoal | null = null;
+  private cameraHome: CameraGoal | null = null;
+  /**
+   * Side by side: the other run's swarm. Following a post (or ending it) in
+   * one does the same in the other, and the page mirrors the camera of the one
+   * last dragged onto the other (`touchedAt`, `mirrored`).
+   */
+  partner: SwarmScene | null = null;
+  touchedAt = 0;
+  mirrored = false;
+  /** When the current run was shown: until the camera is dragged after it, a resize refits the view to the pane. */
+  private shownAt = 0;
+  /** Whether this pane shows its own "Follow a post" button (the side pane follows its partner's). */
+  showFollow = true;
   private reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   private state: SwarmState | null = null;
   private keyIndex = new Map<string, number>();
@@ -125,6 +147,25 @@ export class SwarmScene {
   private lastFrame = 0;
   /** Whether the particles' clock runs: the player sets it (a followed post runs it too). */
   running = true;
+
+  /** Back the camera off along its line of sight until the sphere fits the pane, whichever of its sides is narrower. */
+  private fit(): void {
+    const d = this.distanceFor(RADIUS * 1.15);
+    const dir = this.camera.position.clone().sub(this.controls.target).normalize();
+    // Aim a little right of the hub, so the panel over the left of the pane hides less of the sphere: less in a narrow pane, whose panel is smaller.
+    this.controls.target.set(-RADIUS * (this.camera.aspect > 1.3 ? 0.35 : 0.12), RADIUS * 0.15, 0);
+    this.camera.position.copy(this.controls.target).add(dir.multiplyScalar(d));
+  }
+
+  /** The camera's view, to mirror onto a partner. */
+  view(): CameraGoal {
+    return { position: this.camera.position.clone(), target: this.controls.target.clone() };
+  }
+
+  setView(v: CameraGoal): void {
+    this.camera.position.copy(v.position);
+    this.controls.target.copy(v.target);
+  }
 
   /** Is a post being followed? */
   get isFollowing(): boolean {
@@ -191,6 +232,12 @@ export class SwarmScene {
     this.hud.setAttribute("role", "status");
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
+    // A drag takes the camera back from any easing.
+    this.controls.addEventListener("start", () => {
+      this.cameraGoal = null;
+      this.cameraHome = null;
+      this.touchedAt = performance.now();
+    });
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x223344, 1.5));
     const sun = new THREE.DirectionalLight(0xffffff, 1.1);
     sun.position.set(20, 40, 30);
@@ -281,6 +328,8 @@ export class SwarmScene {
     this.controls.target.set(-RADIUS * 0.35, RADIUS * 0.15, 0);
     this.controls.autoRotate = !this.reducedMotion.matches;
     this.controls.autoRotateSpeed = 0.35;
+    this.shownAt = performance.now();
+    this.fit();
     this.setActive(true);
     this.renderHud(true);
   }
@@ -451,7 +500,8 @@ export class SwarmScene {
     this.focus += ((this.following ? 1 : 0) - this.focus) * 0.08;
     if (this.focus < 0.002) this.focus = 0;
     this.particles.setFocus(this.focus);
-    this.followBtn.hidden = !this.following && !this.canFollow;
+    this.followBtn.hidden = !this.showFollow || (!this.following && !this.canFollow);
+    this.controls.autoRotate = !this.reducedMotion.matches && !this.following && !this.mirrored;
     this.followBtn.textContent = this.following ? "Back to the run" : "Follow a post";
     this.layoutAgents(false, now, dt);
     this.particles.setAgents(this.pos);
@@ -473,6 +523,7 @@ export class SwarmScene {
       const facing = view.dot(new THREE.Vector3(...this.anchors[i]));
       el.style.opacity = String(Math.max(0.12, Math.min(1, 0.55 + facing)));
     });
+    this.easeCamera();
     this.controls.update();
     this.composer.render();
     this.labels.render(this.scene, this.camera);
@@ -547,7 +598,8 @@ export class SwarmScene {
   }
 
   /** Hold the run and play one post's story, slowly, with captions. */
-  followItem(item: string): void {
+  followItem(item: string, fromPartner = false): void {
+    if (!fromPartner) this.partner?.followItem(item, true);
     const h = this.followHooks;
     const st = this.state;
     if (!h || !st || !this.canFollow) return;
@@ -555,22 +607,60 @@ export class SwarmScene {
     if (!s) return;
     const wasPlaying = this.following ? this.following.wasPlaying : h.pause();
     this.clearFollowLabels();
-    this.controls.autoRotate = false;
     const involved = new Set(s.to.map((a) => st.index.get(a)!).filter((i) => i !== undefined));
     this.following = { story: s, start: performance.now(), beat: -1, wasPlaying, involved, labels: [] };
+    this.cameraHome ??= { position: this.camera.position.clone(), target: this.controls.target.clone() };
+    this.cameraGoal = this.frameStory(involved);
     this.captionText.textContent = "";
     this.captionRows.replaceChildren();
     this.caption.hidden = false;
   }
 
-  endFollow(): void {
+  endFollow(fromPartner = false): void {
+    if (!fromPartner) this.partner?.endFollow(true);
     const f = this.following;
     if (!f) return;
     this.clearFollowLabels();
     this.following = null;
     this.caption.hidden = true;
-    this.controls.autoRotate = !this.reducedMotion.matches;
+    this.cameraGoal = this.cameraHome;
+    this.cameraHome = null;
     this.followHooks?.resume(f.wasPlaying);
+  }
+
+  /** How far back the camera must sit for a sphere of this radius to fit the pane, whichever of its sides is narrower. */
+  private distanceFor(radius: number): number {
+    const v = THREE.MathUtils.degToRad(this.camera.fov);
+    const h = 2 * Math.atan(Math.tan(v / 2) * this.camera.aspect);
+    return radius / Math.sin(Math.min(v, h) / 2);
+  }
+
+  /**
+   * A view of the hub and a story's programs: from the side the camera is on
+   * now, as near as fits them all (never further out than the resting view),
+   * and aimed a little low so they sit above the caption.
+   */
+  private frameStory(involved: Set<number>): CameraGoal {
+    const pts = [new THREE.Vector3(), ...[...involved].map((i) => this.pos[i])];
+    const sphere = new THREE.Box3().setFromPoints(pts).getBoundingSphere(new THREE.Sphere());
+    const dist = Math.max(RADIUS * 0.9, Math.min(this.distanceFor(RADIUS * 1.15), this.distanceFor(sphere.radius * 1.2 + 3)));
+    const dir = this.camera.position.clone().sub(this.controls.target).normalize();
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    const target = sphere.center.clone().addScaledVector(up, -0.3 * dist * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2));
+    return { position: target.clone().add(dir.multiplyScalar(dist)), target };
+  }
+
+  private easeCamera(): void {
+    const g = this.cameraGoal;
+    if (!g) return;
+    if (this.reducedMotion.matches) {
+      this.camera.position.copy(g.position);
+      this.controls.target.copy(g.target);
+    } else {
+      this.camera.position.lerp(g.position, CAMERA_EASE);
+      this.controls.target.lerp(g.target, CAMERA_EASE);
+    }
+    if (this.camera.position.distanceTo(g.position) < 0.05 && this.controls.target.distanceTo(g.target) < 0.05) this.cameraGoal = null;
   }
 
   private clearFollowLabels(): void {
@@ -768,6 +858,7 @@ export class SwarmScene {
     if (!w || !h) return;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    if (this.state && this.touchedAt < this.shownAt && !this.following) this.fit();
     this.renderer.setSize(w, h);
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer.setSize(w, h);
