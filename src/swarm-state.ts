@@ -2,7 +2,8 @@
 // A swarm is a hub (one neuron every signal passes through) and the agents it
 // shows things to. Each signal out of the hub carries an item whose `key`
 // field (a topic, say) colours it; an agent's answer that carries the same
-// field is a "take": the agent picked the item up. From those alone come the
+// field is a "take": the agent picked the item up, and its quiet reply is a
+// "pass": it looked and let the item go. Either is one decision of a program. From those alone come the
 // picture's numbers: what each agent was shown, what it took, how many items
 // were taken twice or more, which went untaken, and how far each agent has
 // specialised. Pure, so it is tested without a page.
@@ -18,6 +19,9 @@ export interface SwarmHint {
   /** The payload field that names an item (default "id"). */
   item?: string;
 }
+
+/** Decisions per second are counted over this much of the run's own time. */
+export const RATE_WINDOW = 1000;
 
 /** An agent is a specialist once this share of its takes is on one key... */
 export const SPECIALIST_SHARE = 0.5;
@@ -45,7 +49,13 @@ export class SwarmState {
   readonly agents: string[];
   readonly index = new Map<string, number>();
   shown: number[];
+  passed: number[];
   takes: Map<string, number>[];
+  /** When each decision was made (run time, ms), in order, and the first still inside the rate window. */
+  private decided: number[] = [];
+  private windowStart = 0;
+  /** The run time of the latest event applied. */
+  now = 0;
   items = new Set<string>();
   takers = new Map<string, number>();
 
@@ -56,14 +66,30 @@ export class SwarmState {
     this.agents = agents;
     agents.forEach((a, i) => this.index.set(a, i));
     this.shown = agents.map(() => 0);
+    this.passed = agents.map(() => 0);
     this.takes = agents.map(() => new Map());
   }
 
   reset(): void {
     this.shown = this.agents.map(() => 0);
+    this.passed = this.agents.map(() => 0);
     this.takes = this.agents.map(() => new Map());
     this.items.clear();
     this.takers.clear();
+    this.decided = [];
+    this.windowStart = 0;
+    this.now = 0;
+  }
+
+  private decide(t: number): void {
+    this.decided.push(t);
+  }
+
+  /** Decisions in the last RATE_WINDOW ms of run time, per second. */
+  rate(): number {
+    const from = this.now - RATE_WINDOW;
+    while (this.windowStart < this.decided.length && this.decided[this.windowStart] <= from) this.windowStart++;
+    return ((this.decided.length - this.windowStart) * 1000) / RATE_WINDOW;
   }
 
   /** Apply one event; return what happened in it, for the picture to animate. */
@@ -72,6 +98,7 @@ export class SwarmState {
     const key = d && typeof d[this.hint.key] === "string" ? (d[this.hint.key] as string) : null;
     const item = d ? d[this.hint.item ?? "id"] : undefined;
     const out: SwarmEffect[] = [];
+    if (typeof ev.t === "number") this.now = Math.max(this.now, ev.t);
     if (ev.type === "signal" && ev.to?.includes(this.hint.hub) && ev.from && !this.index.has(ev.from)) {
       if (typeof item === "string") this.items.add(item);
       out.push({ kind: "post", from: ev.from, key });
@@ -89,8 +116,11 @@ export class SwarmState {
         const id = (typeof d?.post === "string" ? d.post : item) as string;
         this.takers.set(id, (this.takers.get(id) ?? 0) + 1);
       }
+      this.decide(ev.t);
       out.push({ kind: "take", agent: ev.from, key });
     } else if (ev.type === "quiet" && ev.from && this.index.has(ev.from)) {
+      this.passed[this.index.get(ev.from)!]++;
+      this.decide(ev.t);
       out.push({ kind: "pass", agent: ev.from });
     }
     return out;
@@ -126,7 +156,11 @@ export class SwarmState {
       shares += s.share;
       if (this.isSpecialist(s) && s.key) specialists.set(s.key, (specialists.get(s.key) ?? 0) + 1);
     }
+    const passes = this.passed.reduce((a, b) => a + b, 0);
     return {
+      decisions: this.decided.length,
+      perSecond: this.rate(),
+      passes,
       items: this.items.size,
       shown,
       shownPerAgent: this.agents.length ? shown / this.agents.length : 0,

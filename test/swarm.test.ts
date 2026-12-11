@@ -42,6 +42,22 @@ describe("SwarmState", () => {
     expect(s.stats().specialists.get("tides")).toBe(1);
   });
 
+  it("counts every reply as a decision: takes, passes, and decisions per second of run time", () => {
+    const s = new SwarmState(["a1", "a2"], hint);
+    s.event(show(0, "p1", "tides", ["a1", "a2"]));
+    s.event(take(100, "a1", "p1", "tides"));
+    s.event({ t: 200, type: "quiet", from: "a2", to: ["board"] });
+    s.event({ t: 250, type: "quiet", from: "board", to: ["a1"] }); // the hub's quiet is not an agent's decision
+    expect(s.passed).toEqual([0, 1]);
+    expect(s.stats()).toMatchObject({ decisions: 2, passes: 1, takes: 1, perSecond: 2 });
+    s.event(show(1150, "p2", "glass", ["a1"])); // the window is the last second before the latest event
+    expect(s.stats().perSecond).toBe(1);
+    s.event(show(2500, "p3", "glass", ["a1"]));
+    expect(s.stats().perSecond).toBe(0);
+    s.reset();
+    expect(s.stats()).toMatchObject({ decisions: 0, passes: 0, perSecond: 0 });
+  });
+
   it("forgets everything on reset", () => {
     const s = new SwarmState(["a1"], hint);
     s.event(post(0, "p1", "tides"));
