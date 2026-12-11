@@ -33,6 +33,14 @@ const FLIGHT_MS = 900;
 const FLASH_MS = 650;
 /** World units across for a particle of size 1 (the old point cloud's size). */
 const PARTICLE_SIZE = 2.2;
+/** A pass: a short grey bounce off the agent, outward. */
+const PASS_MS = 420;
+const PASS_COLOR = new THREE.Color("#8b95a3").multiplyScalar(0.7);
+/** An agent's activity ring: lit by each decision, halving every this many ms of the particles' clock. */
+const ACTIVITY_HALF_LIFE = 220;
+const RING_COLOR = new THREE.Color("#d6f4ff");
+/** A fully lit ring stays under the bloom threshold: an outline, not a light. */
+const RING_MAX = 0.42;
 
 export class SwarmScene {
   private renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -51,6 +59,11 @@ export class SwarmScene {
   private flashAt: number[] = [];
   private flashColor: THREE.Color[] = [];
   private agentsMesh: THREE.InstancedMesh | null = null;
+  /** One flat ring per agent, facing the camera: how busy the program has been deciding. */
+  private rings: THREE.InstancedMesh | null = null;
+  private activity: number[] = [];
+  /** What the agents are, from the engine's describe: "programs running" for serve neurons. */
+  private programs = "";
   private spokes: THREE.LineSegments | null = null;
   private hub: THREE.Mesh | null = null;
   private source: THREE.Mesh | null = null;
@@ -107,6 +120,9 @@ export class SwarmScene {
     this.clear();
     this.title = title;
     const sources = new Set(net.neurons.filter((n) => n.kind === "source").map((n) => n.id));
+    const kinds = new Set(net.neurons.filter((n) => n.id !== hint.hub && !sources.has(n.id)).map((n) => n.kind));
+    // A serve neuron is one long-lived process; a run neuron is a process started per item.
+    this.programs = kinds.size === 1 && kinds.has("serve") ? "programs running" : kinds.size === 1 && kinds.has("run") ? "programs, one start per item" : "programs";
     const agents = net.neurons.map((n) => n.id).filter((id) => id !== hint.hub && !sources.has(id));
     this.state = new SwarmState(agents, hint);
     hint.keys.forEach((k, i) => this.keyIndex.set(k, i));
@@ -121,6 +137,16 @@ export class SwarmScene {
     this.agentsMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     for (let i = 0; i < agents.length; i++) this.agentsMesh.setColorAt(i, IDLE);
     this.group.add(this.agentsMesh);
+    this.activity = agents.map(() => 0);
+    this.rings = new THREE.InstancedMesh(
+      new THREE.RingGeometry(size * 1.32, size * 1.42, 40),
+      new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
+      agents.length,
+    );
+    this.rings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    for (let i = 0; i < agents.length; i++) this.rings.setColorAt(i, new THREE.Color(0, 0, 0));
+    this.rings.frustumCulled = false;
+    this.group.add(this.rings);
 
     const sGeo = new THREE.BufferGeometry();
     sGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(agents.length * 6), 3).setUsage(THREE.DynamicDrawUsage));
@@ -192,7 +218,8 @@ export class SwarmScene {
     this.particles.reset();
     this.state = null;
     this.keyIndex.clear();
-    this.agentsMesh = this.spokes = this.hub = this.source = null;
+    this.agentsMesh = this.rings = this.spokes = this.hub = this.source = null;
+    this.activity = [];
   }
 
   /** Back to before any event. */
@@ -200,6 +227,7 @@ export class SwarmScene {
     this.state?.reset();
     this.particles.reset();
     this.flashAt.fill(-Infinity);
+    this.activity.fill(0);
     this.layoutAgents(true);
     this.renderHud(true);
   }
@@ -227,13 +255,19 @@ export class SwarmScene {
       }
       case "take": {
         const i = st.index.get(f.agent)!;
+        this.activity[i] = Math.min(1.5, this.activity[i] + 0.5);
         this.flashAt[i] = now;
         this.flashColor[i].set(this.colorOf(f.key));
         this.particles.spawn({ fromAgent: i, start, duration, color: this.c3(f.key).multiplyScalar(1.25), arc: 6, size: 1.7 });
         break;
       }
-      case "pass":
+      case "pass": {
+        const i = st.index.get(f.agent)!;
+        this.activity[i] = Math.min(1.5, this.activity[i] + 0.5);
+        const out = this.pos[i].clone().multiplyScalar(1.12);
+        this.particles.spawn({ fromAgent: i, to: out, start, duration: PASS_MS / Math.max(0.25, Math.min(this.speed, 4)), color: PASS_COLOR, size: 0.7 });
         break;
+      }
     }
   }
 
@@ -252,7 +286,7 @@ export class SwarmScene {
   }
 
   /** Move every agent toward where its specialty puts it; colour it by how far it has gone. */
-  private layoutAgents(snap: boolean, now = performance.now()): void {
+  private layoutAgents(snap: boolean, now = performance.now(), dt = 0): void {
     const st = this.state;
     const mesh = this.agentsMesh;
     if (!st || !mesh) return;
@@ -275,6 +309,16 @@ export class SwarmScene {
       this.tmp.scale.setScalar(scale);
       this.tmp.updateMatrix();
       mesh.setMatrixAt(i, this.tmp.matrix);
+      if (this.rings) {
+        this.activity[i] *= Math.pow(0.5, dt / ACTIVITY_HALF_LIFE);
+        const a = Math.min(1, this.activity[i]);
+        this.tmp.quaternion.copy(this.camera.quaternion);
+        this.tmp.scale.setScalar(scale * (1 + a * 0.25));
+        this.tmp.updateMatrix();
+        this.rings.setMatrixAt(i, this.tmp.matrix);
+        this.rings.setColorAt(i, this.c.copy(RING_COLOR).multiplyScalar(a * RING_MAX));
+        this.tmp.quaternion.identity();
+      }
       spokePos.setXYZ(i * 2, 0, 0, 0);
       spokePos.setXYZ(i * 2 + 1, this.pos[i].x, this.pos[i].y, this.pos[i].z);
       const sc = col.clone().multiplyScalar(0.6 + lean);
@@ -282,6 +326,10 @@ export class SwarmScene {
       spokeCol.setXYZ(i * 2 + 1, sc.r, sc.g, sc.b);
     });
     mesh.instanceMatrix.needsUpdate = true;
+    if (this.rings) {
+      this.rings.instanceMatrix.needsUpdate = true;
+      if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
+    }
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     spokePos.needsUpdate = true;
     spokeCol.needsUpdate = true;
@@ -289,9 +337,10 @@ export class SwarmScene {
 
   private frame(now: number): void {
     // A long gap (a background tab) is not flown through: the clock moves at most a few frames' worth.
-    if (this.running) this.clock += Math.min(100, Math.max(0, now - this.lastFrame));
+    const dt = this.running ? Math.min(100, Math.max(0, now - this.lastFrame)) : 0;
+    this.clock += dt;
     this.lastFrame = now;
-    this.layoutAgents(false, now);
+    this.layoutAgents(false, now, dt);
     this.particles.setAgents(this.pos);
     this.particles.frame(this.clock, this.renderer.domElement.height * PARTICLE_SIZE);
     if (this.hub) {
@@ -322,10 +371,11 @@ export class SwarmScene {
     const n = st.agents.length;
     const pct = (x: number) => `${Math.round(x * 100)}%`;
     const rows: [string, string][] = [
-      ["agents", String(n)],
+      ["decisions", `${s.decisions}`],
       ["items in", String(s.items)],
       ["shown", `${s.shown} · ${s.shownPerAgent.toFixed(1)} each`],
       ["taken", String(s.takes)],
+      ["passed", String(s.passes)],
       ["taken twice or more", String(s.twice)],
       ["not taken yet", String(s.untaken)],
       ["top-topic share", `${pct(s.meanShare)} (chance ${pct(1 / Math.max(1, st.hint.keys.length))})`],
@@ -358,7 +408,15 @@ export class SwarmScene {
     const cap = document.createElement("p");
     cap.className = "muted";
     cap.textContent = "Specialists per topic: half an agent's takes or more on one topic.";
-    this.hud.append(h, dl, cap, bars);
+    // What the picture is: programs, each deciding on what it is shown.
+    const pulse = document.createElement("p");
+    pulse.className = "swarm-pulse";
+    const big = (text: string) => Object.assign(document.createElement("strong"), { textContent: text });
+    pulse.append(big(n.toLocaleString()), ` ${this.programs} · `, big(Math.round(s.perSecond).toLocaleString()), " decisions/s");
+    const how = document.createElement("p");
+    how.className = "muted";
+    how.textContent = "Each sphere is a program; each dot, a post. A program takes a post (a note back, in colour) or lets it pass (grey); its ring lights while it decides.";
+    this.hud.append(h, pulse, how, dl, cap, bars);
     this.anchorLabels.forEach((el, i) => {
       const k = st.hint.keys[i];
       el.textContent = `${k} · ${s.specialists.get(k) ?? 0}`;
