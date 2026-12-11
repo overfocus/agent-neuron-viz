@@ -41,6 +41,9 @@ const ACTIVITY_HALF_LIFE = 220;
 const RING_COLOR = new THREE.Color("#d6f4ff");
 /** A fully lit ring stays under the bloom threshold: an outline, not a light. */
 const RING_MAX = 0.42;
+/** The selected program's ring: always lit. */
+const SELECTED_COLOR = "#22d3ee";
+const LABEL_LIFT = new THREE.Vector3(0, 2.6, 0);
 
 export class SwarmScene {
   private renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -50,6 +53,15 @@ export class SwarmScene {
   private controls: OrbitControls;
   private group = new THREE.Group();
   private hud = document.createElement("div");
+  /** The selected program's panel: a fixed head (its name, a close button) over a body redrawn with the panel. */
+  private inspect = document.createElement("aside");
+  private inspectName = document.createElement("h3");
+  private inspectBody = document.createElement("div");
+  private selected = -1;
+  private selectedLabel: CSS2DObject;
+  private neuronInfo = new Map<string, { kind: string; description: string }>();
+  private raycaster = new THREE.Raycaster();
+  private downAt: [number, number] | null = null;
   private reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   private state: SwarmState | null = null;
   private keyIndex = new Map<string, number>();
@@ -94,6 +106,32 @@ export class SwarmScene {
     this.renderer.domElement.className = "swarm-canvas";
     this.labels.domElement.className = "labels swarm-labels";
     this.hud.className = "swarm-hud";
+    this.inspect.className = "swarm-inspect";
+    this.inspect.setAttribute("aria-label", "The selected program");
+    this.inspect.hidden = true;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.textContent = "×";
+    close.setAttribute("aria-label", "Close");
+    close.addEventListener("click", () => this.select(-1));
+    const head = document.createElement("div");
+    head.className = "head";
+    head.append(this.inspectName, close);
+    this.inspect.append(head, this.inspectBody);
+    const tag = document.createElement("div");
+    tag.className = "label swarm-selected";
+    this.selectedLabel = new CSS2DObject(tag);
+    // A click (not an orbit drag) on a program selects it; on empty space, clears it.
+    const canvas = this.renderer.domElement;
+    canvas.addEventListener("pointerdown", (e) => (this.downAt = [e.clientX, e.clientY]));
+    canvas.addEventListener("pointerup", (e) => {
+      const d = this.downAt;
+      this.downAt = null;
+      if (d && Math.hypot(e.clientX - d[0], e.clientY - d[1]) < 5) this.pick(e);
+    });
+    addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && this.active && this.selected >= 0) this.select(-1);
+    });
     this.hud.setAttribute("role", "status");
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
@@ -120,6 +158,7 @@ export class SwarmScene {
     this.clear();
     this.title = title;
     const sources = new Set(net.neurons.filter((n) => n.kind === "source").map((n) => n.id));
+    this.neuronInfo = new Map(net.neurons.map((n) => [n.id, { kind: n.kind, description: n.description }]));
     const kinds = new Set(net.neurons.filter((n) => n.id !== hint.hub && !sources.has(n.id)).map((n) => n.kind));
     // A serve neuron is one long-lived process; a run neuron is a process started per item.
     this.programs = kinds.size === 1 && kinds.has("serve") ? "programs running" : kinds.size === 1 && kinds.has("run") ? "programs, one start per item" : "programs";
@@ -193,7 +232,7 @@ export class SwarmScene {
   setActive(on: boolean): void {
     this.active = on;
     if (on) {
-      this.container.append(this.renderer.domElement, this.labels.domElement, this.hud);
+      this.container.append(this.renderer.domElement, this.labels.domElement, this.hud, this.inspect);
       this.resize();
       this.renderer.setAnimationLoop((now) => this.frame(now));
     } else {
@@ -201,6 +240,7 @@ export class SwarmScene {
       this.renderer.domElement.remove();
       this.labels.domElement.remove();
       this.hud.remove();
+      this.inspect.remove();
     }
   }
 
@@ -219,6 +259,7 @@ export class SwarmScene {
     this.state = null;
     this.keyIndex.clear();
     this.agentsMesh = this.rings = this.spokes = this.hub = this.source = null;
+    this.select(-1);
     this.activity = [];
   }
 
@@ -316,7 +357,8 @@ export class SwarmScene {
         this.tmp.scale.setScalar(scale * (1 + a * 0.25));
         this.tmp.updateMatrix();
         this.rings.setMatrixAt(i, this.tmp.matrix);
-        this.rings.setColorAt(i, this.c.copy(RING_COLOR).multiplyScalar(a * RING_MAX));
+        if (i === this.selected) this.rings.setColorAt(i, this.c.set(SELECTED_COLOR));
+        else this.rings.setColorAt(i, this.c.copy(RING_COLOR).multiplyScalar(a * RING_MAX));
         this.tmp.quaternion.identity();
       }
       spokePos.setXYZ(i * 2, 0, 0, 0);
@@ -325,6 +367,7 @@ export class SwarmScene {
       spokeCol.setXYZ(i * 2, sc.r * 0.3, sc.g * 0.3, sc.b * 0.3);
       spokeCol.setXYZ(i * 2 + 1, sc.r, sc.g, sc.b);
     });
+    if (this.selected >= 0 && this.pos[this.selected]) this.selectedLabel.position.copy(this.pos[this.selected]).add(LABEL_LIFT);
     mesh.instanceMatrix.needsUpdate = true;
     if (this.rings) {
       this.rings.instanceMatrix.needsUpdate = true;
@@ -351,6 +394,7 @@ export class SwarmScene {
     }
     if (now - this.hudAt > 200) {
       this.renderHud(false);
+      this.renderInspect();
       this.hudAt = now;
     }
     // A topic on the far side of the sphere would print its name over the hub: fade it with how far round it is.
@@ -421,6 +465,88 @@ export class SwarmScene {
       const k = st.hint.keys[i];
       el.textContent = `${k} · ${s.specialists.get(k) ?? 0}`;
     });
+  }
+
+  /** The program under a click, or none. */
+  private pick(e: PointerEvent): void {
+    const mesh = this.agentsMesh;
+    if (!mesh) return;
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.raycaster.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera);
+    // The agents move: the mesh's bounds are from wherever they were first measured.
+    mesh.computeBoundingSphere();
+    const hit = this.raycaster.intersectObject(mesh, false)[0];
+    this.select(hit?.instanceId ?? -1);
+  }
+
+  /** Select a program by index (-1: none). */
+  select(i: number): void {
+    this.selected = i;
+    this.selectedLabel.removeFromParent();
+    const st = this.state;
+    if (i < 0 || !st) {
+      this.inspect.hidden = true;
+      return;
+    }
+    const id = st.agents[i];
+    this.inspectName.textContent = id;
+    (this.selectedLabel.element as HTMLElement).textContent = id;
+    this.group.add(this.selectedLabel);
+    this.inspect.hidden = false;
+    this.renderInspect();
+  }
+
+  private renderInspect(): void {
+    const st = this.state;
+    const i = this.selected;
+    if (!st || i < 0) return;
+    const id = st.agents[i];
+    const info = this.neuronInfo.get(id);
+    const sp = st.specialty(id);
+    const body = document.createDocumentFragment();
+    const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = "") => {
+      const e = document.createElement(tag);
+      if (cls) e.className = cls;
+      e.textContent = text;
+      return e;
+    };
+    const kind = info?.kind === "serve" ? "a program · one process for the whole run" : info?.kind === "run" ? "a program · a process started per item" : `a ${info?.kind ?? "program"}`;
+    body.append(el("p", "what-it-is", kind));
+    if (info?.description) body.append(el("p", "muted", info.description));
+    const dl = el("dl", "");
+    for (const [k, v] of [
+      ["shown", st.shown[i]],
+      ["took", sp.takes],
+      ["passed", st.passed[i]],
+    ] as const) dl.append(el("dt", "", k), el("dd", "", String(v)));
+    body.append(dl);
+    body.append(el("p", "muted", "Its notebook: what it has taken, by topic."));
+    const takes = st.takes[i];
+    const max = Math.max(1, ...takes.values());
+    const bars = el("ul", "swarm-bars");
+    bars.setAttribute("aria-label", "Takes by topic");
+    for (const k of st.hint.keys) {
+      const n = takes.get(k) ?? 0;
+      const li = el("li", "");
+      li.style.setProperty("--c", this.colorOf(k));
+      li.style.setProperty("--w", `${(n / max) * 100}%`);
+      li.append(el("span", "name", k), el("span", "bar"), el("span", "n", String(n)));
+      bars.append(li);
+    }
+    body.append(bars);
+    body.append(el("p", "muted", "Its last decisions:"));
+    const ol = el("ol", "swarm-decisions");
+    for (const d of [...st.recent[i]].reverse()) {
+      const li = el("li", d.took ? "took" : "passed");
+      const what = el("span", "what", `${d.item ?? "?"} ${d.key ?? ""}`);
+      what.style.setProperty("--c", this.colorOf(d.key));
+      li.append(el("span", "t", `${d.t} ms`), what, el("b", "", d.took ? "took" : "passed"));
+      if (d.numbers.length) li.append(el("span", "nums", d.numbers.map(([k, v]) => `${k} ${v}`).join(" · ")));
+      ol.append(li);
+    }
+    if (!st.recent[i].length) ol.append(el("li", "muted", "Nothing yet."));
+    body.append(ol);
+    this.inspectBody.replaceChildren(body);
   }
 
   private resize(): void {

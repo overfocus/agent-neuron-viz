@@ -107,6 +107,13 @@ and their decisions per second of the run's own time, then counts decisions,
 what was shown, taken, passed, taken twice or more and not yet taken, the
 top-topic share against chance, and the specialists per topic.
 
+Click a program to inspect it (Escape or × closes): what it is (its kind and
+description, from the engine's describe), how many items it was shown, took
+and passed, its notebook (its takes by topic, what makes it differ from the
+others), and its last eight decisions. A take shows the numbers it carried in
+its payload, when the program sends them (the feed demo sends its share,
+chance and roll); a pass is a quiet reply and carries none.
+
 Everything it draws comes from the run's events (`src/swarm-state.ts`, tested);
 the manifest only names the hub and the colouring field. One instanced mesh for
 the agents; the particles are flown by the GPU (`src/particles.ts`): each is

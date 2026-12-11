@@ -34,6 +34,20 @@ export interface Specialty {
   takes: number;
 }
 
+/** One decision of one program, for its inspector. */
+export interface Decision {
+  /** Run time, ms. */
+  t: number;
+  item: string | null;
+  key: string | null;
+  took: boolean;
+  /** The numeric fields of a take's payload: what it decided by, when the program says. */
+  numbers: [string, number][];
+}
+
+/** How many decisions an agent's inspector keeps. */
+export const RECENT = 8;
+
 export type SwarmEffect =
   | { kind: "post"; from: string; key: string | null }
   | { kind: "show"; to: string; key: string | null }
@@ -56,6 +70,10 @@ export class SwarmState {
   private windowStart = 0;
   /** The run time of the latest event applied. */
   now = 0;
+  /** Each program's latest decisions, newest last. */
+  recent: Decision[][];
+  /** What each of the hub's signals carried, by event id: a pass names only the signal it answers. */
+  private carried = new Map<string, { item: string | null; key: string | null }>();
   items = new Set<string>();
   takers = new Map<string, number>();
 
@@ -68,6 +86,13 @@ export class SwarmState {
     this.shown = agents.map(() => 0);
     this.passed = agents.map(() => 0);
     this.takes = agents.map(() => new Map());
+    this.recent = agents.map(() => []);
+  }
+
+  private remember(i: number, d: Decision): void {
+    const r = this.recent[i];
+    r.push(d);
+    if (r.length > RECENT) r.shift();
   }
 
   reset(): void {
@@ -79,6 +104,8 @@ export class SwarmState {
     this.decided = [];
     this.windowStart = 0;
     this.now = 0;
+    this.recent = this.agents.map(() => []);
+    this.carried.clear();
   }
 
   private decide(t: number): void {
@@ -103,6 +130,7 @@ export class SwarmState {
       if (typeof item === "string") this.items.add(item);
       out.push({ kind: "post", from: ev.from, key });
     } else if (ev.type === "signal" && ev.from === this.hint.hub) {
+      if (ev.id) this.carried.set(ev.id, { item: typeof item === "string" ? item : null, key });
       for (const to of ev.to ?? []) {
         const i = this.index.get(to);
         if (i === undefined) continue;
@@ -117,10 +145,16 @@ export class SwarmState {
         this.takers.set(id, (this.takers.get(id) ?? 0) + 1);
       }
       this.decide(ev.t);
+      const took = typeof d?.post === "string" ? d.post : typeof item === "string" ? item : null;
+      const numbers = Object.entries(d ?? {}).filter((e): e is [string, number] => typeof e[1] === "number");
+      this.remember(this.index.get(ev.from)!, { t: ev.t, item: took, key, took: true, numbers });
       out.push({ kind: "take", agent: ev.from, key });
     } else if (ev.type === "quiet" && ev.from && this.index.has(ev.from)) {
-      this.passed[this.index.get(ev.from)!]++;
+      const i = this.index.get(ev.from)!;
+      this.passed[i]++;
       this.decide(ev.t);
+      const c = (ev.replyTo && this.carried.get(ev.replyTo)) || { item: null, key: null };
+      this.remember(i, { t: ev.t, item: c.item, key: c.key, took: false, numbers: [] });
       out.push({ kind: "pass", agent: ev.from });
     }
     return out;
