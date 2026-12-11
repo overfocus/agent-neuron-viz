@@ -367,6 +367,7 @@ function loop(now: number) {
   player.tick(now, now - last);
   last = now;
   swarm.running = player.playing;
+  swarm.canFollow = !player.live && player.events.length > 0;
   scene.aging(player.time);
   if (scene.walking.size) scene.walk(player.time);
   syncTimeline();
@@ -474,6 +475,19 @@ function renderPeople(people: AttachedRun["manifest"]["people"]) {
   }
   about.append(h, ul);
 }
+
+swarm.followHooks = {
+  events: () => player.events,
+  time: () => player.time,
+  pause() {
+    const was = player.playing;
+    player.playing = false;
+    return was;
+  },
+  resume(was) {
+    player.playing = was && player.time < player.duration;
+  },
+};
 
 // Dev only: a handle for browser checks.
 if (import.meta.env.DEV) Object.assign(window, { __viz: { scene, player, swarm } });
