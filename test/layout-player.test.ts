@@ -119,6 +119,21 @@ describe("player", () => {
     p.tick(0, 800);
     expect(fired).toEqual(["a", "late", "z"]);
   });
+
+  it("live append: merges a batch into what is still to play; a late event fires once, nothing refires", () => {
+    const { p, fired } = make();
+    p.startLive(0);
+    p.append([ev(300, "c"), ev(100, "a")]);
+    p.tick(1700, 16); // playhead at 200
+    expect(fired).toEqual(["a"]);
+    // 50 is behind both the playhead and a fired event; 250 lands between 200 and c.
+    p.append([ev(400, "d"), ev(50, "late"), ev(250, "b")]);
+    expect(p.events.map((e) => e.id)).toEqual(["a", "late", "b", "c", "d"]);
+    p.tick(2000, 16); // playhead at 500
+    expect(fired).toEqual(["a", "late", "b", "c", "d"]);
+    p.append([]);
+    expect(p.events).toHaveLength(5);
+  });
 });
 
 describe("layout with `at` (decision 0011)", () => {

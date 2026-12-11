@@ -23,6 +23,9 @@ const speedSel = $<HTMLSelectElement>("#speed");
 
 const LOG_MAX = 200;
 let selected: string | null = null;
+// Events fired since the last frame, for the log: written once a frame, and
+// only the last LOG_MAX of them (a swarm fires thousands a second).
+const logQueue: TraceEvent[] = [];
 let stream: EventSource | null = null;
 
 const scene = new NetworkScene($("#stage"), (key) => {
@@ -36,11 +39,12 @@ const player = new Player({
   fire(ev, instant) {
     if (swarm.active) swarm.event(ev, instant);
     else scene.event(ev, instant);
-    if (!instant) logEvent(ev);
+    if (!instant && ev.type !== "quiet") logQueue.push(ev);
   },
   reset() {
     if (swarm.active) swarm.reset();
     scene.resetActivity();
+    logQueue.length = 0;
     log.replaceChildren();
   },
 });
@@ -280,18 +284,24 @@ function describeEvent(ev: TraceEvent): string {
   }
 }
 
-function logEvent(ev: TraceEvent) {
-  // A quiet reply says nothing: it is counted on its neuron, not logged (a
-  // colony's ticks would bury every other line).
-  if (ev.type === "quiet") return;
-  const li = document.createElement("li");
-  const t = document.createElement("span");
-  t.className = "t";
-  t.textContent = String(ev.t);
-  li.append(t, describeEvent(ev));
-  li.title = li.textContent ?? "";
-  log.append(li);
-  while (log.childElementCount > LOG_MAX) log.firstElementChild!.remove();
+// A quiet reply says nothing: it is counted on its neuron, not logged (a
+// colony's ticks would bury every other line), so it never reaches the queue.
+function flushLog() {
+  if (!logQueue.length) return;
+  const rows = document.createDocumentFragment();
+  for (const ev of logQueue.slice(-LOG_MAX)) {
+    const li = document.createElement("li");
+    const t = document.createElement("span");
+    t.className = "t";
+    t.textContent = String(ev.t);
+    li.append(t, describeEvent(ev));
+    li.title = li.textContent ?? "";
+    rows.append(li);
+  }
+  logQueue.length = 0;
+  log.append(rows);
+  const extra = log.childElementCount - LOG_MAX;
+  for (let i = 0; i < extra; i++) log.firstElementChild!.remove();
   log.scrollTop = log.scrollHeight;
 }
 
@@ -359,6 +369,7 @@ function loop(now: number) {
   scene.aging(player.time);
   if (scene.walking.size) scene.walk(player.time);
   syncTimeline();
+  flushLog();
   if (selected && now - panelAt > 250) {
     renderSelected();
     panelAt = now;
@@ -426,9 +437,9 @@ function attach() {
   });
   src.addEventListener("events", (m) => {
     const { events: more } = JSON.parse((m as MessageEvent).data) as { events: TraceEvent[] };
-    events = events.concat(more);
+    for (const e of more) events.push(e);
     if (scene.walking.size) scene.setTrips(trips(events, scene.walking));
-    player.update(events);
+    player.append(more);
     player.catchUp(performance.now());
     status(`${current?.name ?? "run"}: ${events.length} events${people?.length ? " · the desk is open" : ""}`);
   });

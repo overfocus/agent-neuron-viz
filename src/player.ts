@@ -70,6 +70,26 @@ export class Player {
   }
 
   /**
+   * A live batch: only it is sorted, and it is merged into what the playhead
+   * has not reached, so a long run costs each batch its own size, not the
+   * run's. An event whose time the playhead has passed already goes next, so
+   * it still fires, and nothing fired fires twice.
+   */
+  append(more: TraceEvent[]): void {
+    const add = sorted(more);
+    if (!add.length) return;
+    const ev = this.events;
+    const tail = ev.splice(this.cursor);
+    let i = 0;
+    let j = 0;
+    while (j < add.length && add[j].t <= this.time) ev.push(add[j++]);
+    while (i < tail.length || j < add.length) {
+      if (j >= add.length || (i < tail.length && tail[i].t <= add[j].t)) ev.push(tail[i++]);
+      else ev.push(add[j++]);
+    }
+  }
+
+  /**
    * Joining a live run late: everything up to the live playhead fires at
    * once, as a seek does, instead of all its pulses in one frame.
    */
