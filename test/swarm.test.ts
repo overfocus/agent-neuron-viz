@@ -58,6 +58,22 @@ describe("SwarmState", () => {
     expect(s.stats()).toMatchObject({ decisions: 0, passes: 0, perSecond: 0 });
   });
 
+  it("keeps each program's last decisions: a take with its numbers, a pass named by the signal it answers", () => {
+    const s = new SwarmState(["a1"], hint);
+    s.event({ ...show(0, "p1", "tides", ["a1"]), id: "s1" });
+    s.event({ t: 1, type: "answer", from: "a1", to: ["board"], replyTo: "s1", payload: json({ note: true, agent: "a1", post: "p1", topic: "tides", chance: 0.4, roll: 0.15 }) });
+    s.event({ ...show(2, "p2", "glass", ["a1"]), id: "s2" });
+    s.event({ t: 3, type: "quiet", from: "a1", to: ["board"], replyTo: "s2" });
+    expect(s.recent[0]).toEqual([
+      { t: 1, item: "p1", key: "tides", took: true, numbers: [["chance", 0.4], ["roll", 0.15]] },
+      { t: 3, item: "p2", key: "glass", took: false, numbers: [] },
+    ]);
+    for (let i = 0; i < 20; i++) s.event({ t: 10 + i, type: "quiet", from: "a1", to: ["board"], replyTo: "s2" });
+    expect(s.recent[0]).toHaveLength(8);
+    s.reset();
+    expect(s.recent[0]).toEqual([]);
+  });
+
   it("forgets everything on reset", () => {
     const s = new SwarmState(["a1"], hint);
     s.event(post(0, "p1", "tides"));
