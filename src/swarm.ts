@@ -148,12 +148,23 @@ export class SwarmScene {
   /** Whether the particles' clock runs: the player sets it (a followed post runs it too). */
   running = true;
 
+  /** A phone: the panel is folded to one line (style.css), so nothing covers the sphere and it sits in the middle. */
+  private readonly phone = matchMedia("(max-width: 800px)");
+  /** Opens the folded panel on a phone; a wide screen shows the whole panel and hides this. */
+  private readonly statsBtn = document.createElement("button");
+
+  private openStats(on: boolean): void {
+    this.hud.classList.toggle("open", on);
+    this.statsBtn.textContent = on ? "Hide stats" : "Stats";
+    this.statsBtn.setAttribute("aria-expanded", String(on));
+  }
+
   /** Back the camera off along its line of sight until the sphere fits the pane, whichever of its sides is narrower. */
   private fit(): void {
-    const d = this.distanceFor(RADIUS * 1.15);
+    const d = this.distanceFor(RADIUS * (this.phone.matches ? 1.35 : 1.15));
     const dir = this.camera.position.clone().sub(this.controls.target).normalize();
     // Aim a little right of the hub, so the panel over the left of the pane hides less of the sphere: less in a narrow pane, whose panel is smaller.
-    this.controls.target.set(-RADIUS * (this.camera.aspect > 1.3 ? 0.35 : 0.12), RADIUS * 0.15, 0);
+    this.controls.target.set(this.phone.matches ? 0 : -RADIUS * (this.camera.aspect > 1.3 ? 0.35 : 0.12), RADIUS * 0.15, 0);
     this.camera.position.copy(this.controls.target).add(dir.multiplyScalar(d));
   }
 
@@ -213,6 +224,10 @@ export class SwarmScene {
     this.followBtn.type = "button";
     this.followBtn.className = "swarm-follow";
     this.followBtn.addEventListener("click", () => (this.following ? this.endFollow() : this.followNext()));
+    this.statsBtn.type = "button";
+    this.statsBtn.className = "swarm-follow swarm-stats";
+    this.statsBtn.addEventListener("click", () => this.openStats(!this.hud.classList.contains("open")));
+    this.openStats(false);
     const tag = document.createElement("div");
     tag.className = "label swarm-selected";
     this.selectedLabel = new CSS2DObject(tag);
@@ -337,7 +352,7 @@ export class SwarmScene {
   setActive(on: boolean): void {
     this.active = on;
     if (on) {
-      this.container.append(this.renderer.domElement, this.labels.domElement, this.hud, this.inspect, this.caption, this.followBtn);
+      this.container.append(this.renderer.domElement, this.labels.domElement, this.hud, this.inspect, this.caption, this.followBtn, this.statsBtn);
       this.resize();
       this.renderer.setAnimationLoop((now) => this.frame(now));
     } else {
@@ -348,6 +363,7 @@ export class SwarmScene {
       this.inspect.remove();
       this.caption.remove();
       this.followBtn.remove();
+      this.statsBtn.remove();
     }
   }
 
