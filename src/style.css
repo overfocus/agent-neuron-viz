@@ -232,3 +232,27 @@ body.swarm-split .swarm-caption { font-size: 14px; max-width: calc(100% - 24px);
 .swarm-bars .name { color: var(--c); font-size: 12px; }
 .swarm-bars .bar { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--c) var(--w), rgba(255, 255, 255, 0.08) var(--w)); }
 .swarm-bars .n { font-family: var(--mono); text-align: right; }
+
+/* On a phone the panel would cover the swarm: it folds to its first line, and the Stats button opens the rest. */
+.swarm-stats { display: none; }
+@media (max-width: 800px) {
+  .swarm-stats { display: block; top: 64px; }
+  .swarm-follow { min-height: 44px; }
+  .swarm-hud { width: auto; max-width: calc(100% - 170px); padding: 8px 10px; }
+  .swarm-hud:not(.open) > :not(.swarm-pulse) { display: none; }
+  .swarm-hud .swarm-pulse { margin: 0; font-size: 13px; }
+  .swarm-hud .swarm-pulse strong { font-size: 15px; }
+  .swarm-hud.open { top: 116px; bottom: 12px; right: 12px; max-width: none; overflow-y: auto; pointer-events: auto; touch-action: pan-y; z-index: 4; background: rgba(5, 7, 10, 0.94); }
+  .swarm-inspect { max-height: 60%; }
+  /* The labels stack among themselves, under the panels. */
+  .swarm-labels { isolation: isolate; }
+  .swarm-caption { width: calc(100% - 24px); max-width: none; bottom: 12px; padding: 8px 10px; font-size: 14px; }
+  .swarm-caption table { font-size: 11px; }
+  .swarm-caption td { padding: 1px 4px; white-space: normal; }
+  /* A static run has no log under it, so the picture takes the screen between the title and the clock. */
+  body.static { height: 100dvh; grid-template-rows: auto 1fr auto; }
+  body.static #stage { height: 100%; min-height: 0; }
+  body.static main { min-height: 0; }
+  body.static #legend { display: none; }
+  body.static #play { min-width: 44px; min-height: 44px; }
+}
