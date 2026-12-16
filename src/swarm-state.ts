@@ -18,6 +18,15 @@ export interface SwarmHint {
   keys: string[];
   /** The payload field that names an item (default "id"). */
   item?: string;
+  /**
+   * false: agents keep their places on the sphere and take the colour of
+   * their latest take, for a swarm whose agents all do the same thing at once
+   * (drones flying one formation), which would otherwise gather in one spot.
+   * Default true: agents drift toward the topic they take most.
+   */
+  cluster?: boolean;
+  /** The bridge sends one agent in `sample` of a big run's agent traffic (bridge/thin.ts). */
+  sample?: number;
 }
 
 /** Decisions per second are counted over this much of the run's own time. */
