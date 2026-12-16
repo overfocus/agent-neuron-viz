@@ -19,9 +19,10 @@
 // SPEC 9.1 makes the trace event for event.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { statSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { open, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { McpClient, type Notification } from "./mcp-client.ts";
+import { sampler } from "./thin.ts";
 
 export interface BridgeOptions {
   /** The agent-neuron checkout: the MCP server's working directory. */
@@ -139,8 +140,13 @@ export function createBridge(opts: BridgeOptions) {
     title?: string;
     network: string;
     stream: string;
-    trace: string;
+    /** Null for a live run (`--inputs -`): it keeps no trace, and its stream is the whole record. */
+    trace: string | null;
     started: number;
+    /** Draw it as a swarm; `sample: k` sends one agent in k of a big run's agent traffic (thin.ts). */
+    swarm?: { hub: string; sample?: number };
+    /** The demo's own view of the run (a page it serves), shown beside the network. */
+    view?: string;
     ended: boolean;
     code?: number;
     people?: { id: string; name: string; roles: string[]; url: string }[];
@@ -159,20 +165,35 @@ export function createBridge(opts: BridgeOptions) {
     let finished = false;
     /** The run being followed, as its manifest last read. */
     let following: Manifest | null = null;
-    /** Send what the run's stream has gained since the last look. */
+    /** Which events to send: all of them, unless the manifest asks to sample a big swarm. */
+    let keep: (ev: { t?: number; from?: string; to?: string[] }) => boolean = () => true;
+    /** Send what the run's stream has gained since the last look: read from where the last look ended, not the whole file again. */
     const flush = async (m: Manifest) => {
-      const text = await readFile(demoFile(m.stream)).catch(() => Buffer.alloc(0));
-      if (text.length <= pos) return;
-      buf += text.subarray(pos).toString("utf8");
-      pos = text.length;
+      const fh = await open(demoFile(m.stream), "r").catch(() => null);
+      if (!fh) return;
+      try {
+        const size = (await fh.stat()).size;
+        if (size <= pos) return;
+        // At most 16 MB a look: a run far ahead of the page is caught up over a few.
+        const chunk = Buffer.alloc(Math.min(size - pos, 16 << 20));
+        const { bytesRead } = await fh.read(chunk, 0, chunk.length, pos);
+        pos += bytesRead;
+        buf += chunk.subarray(0, bytesRead).toString("utf8");
+      } finally {
+        await fh.close();
+      }
       const lines = buf.split("\n");
       buf = lines.pop() ?? "";
-      const events = lines.filter((l) => l.trim()).map((l) => JSON.parse(l));
+      const events = lines.filter((l) => l.trim()).map((l) => JSON.parse(l)).filter((ev) => keep(ev));
       if (events.length) send("events", { events });
     };
-    /** Send the run's end: the trace's events, whole. */
+    /** Send the run's end: the trace's events, whole; or, for a run that kept none or was sampled, what the stream sent. */
     const finish = async (m: Manifest) => {
       finished = true;
+      if (!m.trace || (m.swarm?.sample ?? 1) > 1) {
+        send("done", { code: m.code });
+        return;
+      }
       const c = await mcp();
       const t = await c.callTool<{ events?: unknown[] }>("read_trace", { path: demoFile(m.trace) });
       send("done", { code: m.code, trace_events: t.isError ? undefined : t.body.events });
@@ -187,7 +208,11 @@ export function createBridge(opts: BridgeOptions) {
           // its own files (its trace is written: a harness starts the next run
           // only once the last one is done).
           if (following && !finished) {
-            await flush(following);
+            // The rest of it, whatever its size.
+            for (let before = -1; before !== pos; ) {
+              before = pos;
+              await flush(following);
+            }
             await finish(following);
           }
           started = m.started;
@@ -195,12 +220,26 @@ export function createBridge(opts: BridgeOptions) {
           buf = "";
           finished = false;
           const c = await mcp();
-          const described = await c.callTool("describe_network", { file: demoFile(m.network) });
+          const described = await c.callTool<{ ok?: boolean; network?: { neurons: { id: string; kind: string }[] } }>("describe_network", { file: demoFile(m.network) });
+          keep = () => true;
+          const k = m.swarm?.sample ?? 1;
+          if (m.swarm && k > 1 && described.body.network) {
+            // The swarm's agents as the page draws them: every neuron but the hub and the sources.
+            const agents = described.body.network.neurons.filter((n) => n.id !== m.swarm!.hub && n.kind !== "source").map((n) => n.id);
+            const s = sampler(m.swarm.hub, agents, k);
+            keep = (ev) => s.keep(ev);
+          }
           send("run", { manifest: m, describe: described });
         }
         following = m;
         await flush(m);
-        if (m.ended && !finished) await finish(m);
+        if (m.ended && !finished) {
+          for (let before = -1; before !== pos; ) {
+            before = pos;
+            await flush(m);
+          }
+          await finish(m);
+        }
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== "ENOENT") send("problem", { message: (e as Error).message });
       }

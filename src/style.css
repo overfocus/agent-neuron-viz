@@ -102,6 +102,7 @@ main { display: grid; grid-template-columns: 1fr 340px; min-height: 0; }
 .diag { margin: 4px 0; padding-left: 18px; }
 .diag li.error { color: var(--error); }
 .diag li.warn { color: var(--warn); }
+.diag li.more { opacity: 0.75; font-style: italic; }
 dl.stats { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 8px 0 0; }
 dl.stats dt { color: var(--muted); }
 dl.stats dd { margin: 0; font-variant-numeric: tabular-nums; }
@@ -159,16 +160,18 @@ dl.stats dd { margin: 0; font-variant-numeric: tabular-nums; }
 .swarm-pane { position: absolute; inset: 0; pointer-events: none; }
 .swarm-pane > canvas, .swarm-pane .swarm-inspect, .swarm-pane .swarm-follow { pointer-events: auto; }
 .swarm-pane.side { display: none; }
+.view-pane { position: absolute; top: 0; bottom: 0; left: 50%; right: 0; width: 50%; height: 100%; border: 0; border-left: 1px solid var(--border); background: #05070d; }
+body.view-split .swarm-pane.main { right: 50%; }
 /* A static scenario embedded on another page: the panes are the picture, and the page carries the words. */
 body.static main { grid-template-columns: 1fr; }
 body.static #panel { display: none; }
 
 body.swarm-split .swarm-pane.main { left: 50%; }
 body.swarm-split .swarm-pane.side { display: block; right: 50%; border-right: 1px solid var(--border); }
-body.swarm-split .swarm-hud { width: min(232px, calc(100% - 24px)); font-size: 12px; padding: 8px 10px; }
-body.swarm-split .swarm-hud .muted, body.swarm-split .swarm-hud .swarm-bars { display: none; }
-body.swarm-split .swarm-hud .swarm-pulse strong { font-size: 15px; }
-body.swarm-split .swarm-caption { font-size: 14px; max-width: calc(100% - 24px); }
+body.swarm-split .swarm-hud, body.view-split .swarm-hud { width: min(232px, calc(100% - 24px)); font-size: 12px; padding: 8px 10px; }
+body.swarm-split .swarm-hud .muted, body.swarm-split .swarm-hud .swarm-bars, body.view-split .swarm-hud .muted, body.view-split .swarm-hud .swarm-bars { display: none; }
+body.swarm-split .swarm-hud .swarm-pulse strong, body.view-split .swarm-hud .swarm-pulse strong { font-size: 15px; }
+body.swarm-split .swarm-caption, body.view-split .swarm-caption { font-size: 14px; max-width: calc(100% - 24px); }
 .swarm-canvas { position: absolute; inset: 0; display: block; touch-action: none; }
 .swarm-hub-label { font-family: var(--pixel); font-size: 12px; color: var(--cyan); background: var(--label-bg); padding: 1px 6px; border-radius: 4px; }
 .swarm-topic { font: 600 12px var(--pixel); letter-spacing: 0.06em; color: var(--c); text-shadow: 0 0 8px var(--c); white-space: nowrap; transform: translateY(-14px); }

@@ -458,14 +458,23 @@ export class SwarmScene {
     const keys = st.hint.keys.length;
     const spokePos = this.spokes!.geometry.getAttribute("position") as THREE.BufferAttribute;
     const spokeCol = this.spokes!.geometry.getAttribute("color") as THREE.BufferAttribute;
+    const cluster = st.hint.cluster !== false;
     st.agents.forEach((a, i) => {
       const s = st.specialty(a);
       const ki = s.key ? this.keyIndex.get(s.key) : undefined;
-      const target = new THREE.Vector3(...drift(this.home[i], ki === undefined ? null : this.anchors[ki], s.share, keys)).multiplyScalar(RADIUS);
+      const target = new THREE.Vector3(...(cluster ? drift(this.home[i], ki === undefined ? null : this.anchors[ki], s.share, keys) : this.home[i])).multiplyScalar(RADIUS);
       if (snap || this.reducedMotion.matches) this.pos[i].copy(target);
       else this.pos[i].lerp(target, 0.035);
-      const lean = Math.max(0, Math.min(1, (s.share - 1 / keys) / (0.6 - 1 / keys)));
-      const col = IDLE.clone().lerp(new THREE.Color(this.colorOf(s.key)), s.takes ? lean : 0);
+      let col: THREE.Color;
+      let lean = 0.6;
+      if (cluster) {
+        lean = Math.max(0, Math.min(1, (s.share - 1 / keys) / (0.6 - 1 / keys)));
+        col = IDLE.clone().lerp(new THREE.Color(this.colorOf(s.key)), s.takes ? lean : 0);
+      } else {
+        // Not clustering: the colour of what it did last.
+        const last = st.recent[i].at(-1);
+        col = last?.key ? new THREE.Color(this.colorOf(last.key)) : IDLE.clone();
+      }
       const k = Math.max(0, 1 - (now - this.flashAt[i]) / FLASH_MS);
       if (k > 0) col.lerp(this.flashColor[i], k * 0.8).multiplyScalar(1 + k);
       const back = this.focus > 0 && !this.following?.involved.has(i) ? 1 - this.focus * 0.8 : 1;
@@ -795,8 +804,18 @@ export class SwarmScene {
     this.select(hit?.instanceId ?? -1);
   }
 
+  /** Told of each selection made here (a click, or the close button), by neuron id; null: none. */
+  onSelect: ((id: string | null) => void) | null = null;
+
+  /** Select a program by its neuron id, as another view names it (not told back to onSelect). */
+  selectId(id: string | null): void {
+    const i = id === null ? -1 : (this.state?.index.get(id) ?? -1);
+    if (i !== this.selected) this.select(i, false);
+  }
+
   /** Select a program by index (-1: none). */
-  select(i: number): void {
+  select(i: number, tell = true): void {
+    if (tell) this.onSelect?.(i >= 0 && this.state ? this.state.agents[i] : null);
     this.selected = i;
     this.selectedLabel.removeFromParent();
     const st = this.state;

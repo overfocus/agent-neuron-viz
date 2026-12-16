@@ -2,6 +2,7 @@ import "./style.css";
 import { layout } from "./layout.ts";
 import { Player } from "./player.ts";
 import { EVENT_COLORS, KIND_COLORS, NetworkScene } from "./scene.ts";
+import { grouped } from "./diag.ts";
 import { SwarmScene } from "./swarm.ts";
 import type { SwarmHint } from "./swarm-state.ts";
 import type { DescribeBody, Diagnostic, JobState, NetworkDesc, TraceEvent } from "./types.ts";
@@ -266,7 +267,10 @@ function renderAbout(net: NetworkDesc | null, errors: Diagnostic[], warnings: Di
     };
     if (error) item("error", error);
     errors.forEach((d) => item("error", d));
-    warnings.forEach((d) => item("warn", d));
+    for (const { d, more } of grouped(warnings)) {
+      item("warn", d);
+      if (more) item("warn more", `and ${more} more like it`);
+    }
     parts.push(ul);
   }
   about.replaceChildren(...parts);
@@ -465,9 +469,50 @@ interface AttachedRun {
     ground?: { evaporate?: number };
     /** Draw the run as a swarm: which neuron is the hub, and which payload field colours an item. */
     swarm?: SwarmHint;
+    /** The demo's own view of the run, a page it serves on this machine: shown beside the network. */
+    view?: string;
   };
   describe: { body: DescribeBody; isError: boolean };
 }
+
+// The demo's view (manifest `view`): its page in a pane beside the swarm, and
+// a selection made in either shown in both. The two pages tell each other by
+// postMessage: {type: "neuron-select", id} with a neuron's id, or null.
+const viewFrame = document.createElement("iframe");
+viewFrame.className = "view-pane";
+viewFrame.title = "The demo's view of the run";
+viewFrame.hidden = true;
+$("#stage").append(viewFrame);
+let viewOrigin: string | null = null;
+
+/** Only a page this machine serves: the pane must not become a window onto the web. */
+function localView(url: string | undefined): URL | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    return u.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(u.hostname) ? u : null;
+  } catch {
+    return null;
+  }
+}
+
+function setView(url: string | undefined) {
+  const u = localView(url);
+  document.body.classList.toggle("view-split", !!u);
+  viewFrame.hidden = !u;
+  viewOrigin = u?.origin ?? null;
+  if (u && viewFrame.src !== u.href) viewFrame.src = u.href;
+  if (!u) viewFrame.removeAttribute("src");
+}
+
+swarm.onSelect = (id) => {
+  if (viewOrigin) viewFrame.contentWindow?.postMessage({ type: "neuron-select", id }, viewOrigin);
+};
+window.addEventListener("message", (e) => {
+  if (!viewOrigin || e.origin !== viewOrigin || e.source !== viewFrame.contentWindow) return;
+  const d = e.data as { type?: string; id?: unknown };
+  if (d?.type === "neuron-select" && (typeof d.id === "string" || d.id === null)) swarm.selectId(d.id);
+});
 
 function attach() {
   document.body.classList.add("attached");
@@ -489,6 +534,7 @@ function attach() {
     }
     current = body.network;
     people = r.manifest.people ?? [];
+    setView(r.manifest.view);
     const hint = r.manifest.swarm;
     if (hint && body.network.neurons.some((n) => n.id === hint.hub)) {
       useSwarm(true);
@@ -496,7 +542,8 @@ function attach() {
       swarm.show(body.network, hint, r.manifest.title ?? r.manifest.demo);
       const run: SwarmRun = { demo: r.manifest.demo, title: r.manifest.title ?? r.manifest.demo, network: body.network, hint };
       thisSwarm = run;
-      setSide(lastSwarm && lastSwarm.demo === run.demo && pairs(lastSwarm, run) ? lastSwarm : null);
+      // The demo's own view takes the other half; else an earlier run of it, to compare.
+      setSide(!localView(r.manifest.view) && lastSwarm && lastSwarm.demo === run.demo && pairs(lastSwarm, run) ? lastSwarm : null);
     } else {
       useSwarm(false);
       thisSwarm = null;
