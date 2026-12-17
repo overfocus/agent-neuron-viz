@@ -1,7 +1,8 @@
-// Following one agent (a drone): what the trace says it did, read off the run's
-// events and nothing else. The hub sends its ticks (one signal naming many
+// Following one agent (a drone, an ant): what the trace says it did, read off the run's
+// events and nothing else. A drone's hub sends its ticks (one signal naming many
 // agents); the agent answers each, its answer carrying the field `hint.key`
-// (a drone's shape). The run keeps playing, so the caption is a function of the
+// (a drone's shape). An ant answers a clock source instead (its answer carrying
+// its food), so only `from` and the key are read, never who it answered. The run keeps playing, so the caption is a function of the
 // playhead. Pure, so it is tested without a page.
 import type { SwarmHint } from "./swarm-state.ts";
 import type { TraceEvent } from "./types.ts";
@@ -77,8 +78,8 @@ export function agentAnswers(events: TraceEvent[], hint: SwarmHint, agent: strin
   return out;
 }
 
-/** The caption at run time `t`: "d-133 · flying helix · 412 ticks answered, 0 late". */
-export function agentCaption(agent: string, answers: Answer[], t: number, sampled = 1): string {
+/** The caption at run time `t`: "d-133 · flying helix · 412 ticks answered, 0 late"; an ant's hint says "a-12 · carrying seeds · 7 trips". */
+export function agentCaption(agent: string, answers: Answer[], t: number, sampled = 1, hint: Partial<SwarmHint> = {}): string {
   let n = 0;
   let late = 0;
   let key: string | null = null;
@@ -88,8 +89,11 @@ export function agentCaption(agent: string, answers: Answer[], t: number, sample
     if (a.late) late++;
     key = a.key ?? key;
   }
-  const what = key ? `flying ${key}` : "no answer yet";
+  const what = key ? `${hint.doing ?? "flying"} ${key}` : "no answer yet";
   // shortcut: a sampled trace holds only some seconds of each agent, so the counts are of what is recorded.
   const rec = sampled > 1 ? " (recorded)" : "";
-  return `${agent} · ${what} · ${n} ${n === 1 ? "tick" : "ticks"} answered, ${late} late${rec}`;
+  // shortcut: the singular drops the first word's final "s" ("ticks answered" -> "tick answered"); fine for plain English plurals.
+  const words = hint.answers ?? "ticks answered";
+  const name = n === 1 ? words.replace(/^(\S+?)s\b/, "$1") : words;
+  return `${agent} · ${what} · ${n} ${name}${hint.lateness === false ? "" : `, ${late} late`}${rec}`;
 }

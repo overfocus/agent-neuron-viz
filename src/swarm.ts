@@ -542,8 +542,11 @@ export class SwarmScene {
     this.particles.setFocus(this.focus);
     this.followBtn.hidden = !this.showFollow || (!this.following && !this.canFollow);
     this.controls.autoRotate = !this.reducedMotion.matches && !this.following && !this.mirrored;
-    this.followBtn.textContent = this.following ? "Back to the run" : `Follow a ${this.state?.hint.follow === "agent" ? (this.state.hint.noun ?? "agent") : "post"}`;
+    const w = this.state?.hint.follow === "agent" ? (this.state.hint.noun ?? "agent") : "post";
+    this.followBtn.textContent = this.following ? "Back to the run" : `Follow ${/^[aeiou]/i.test(w) ? "an" : "a"} ${w}`;
     this.layoutAgents(false, now, dt);
+    // A clustering agent drifts toward its key as it is followed: the camera goal moves with it.
+    if (this.following?.agent && this.state?.hint.cluster !== false) this.cameraGoal = this.frameStory(this.following.involved);
     this.particles.setAgents(this.pos);
     this.particles.frame(this.clock, this.renderer.domElement.height * PARTICLE_SIZE);
     if (this.hub) {
@@ -578,11 +581,12 @@ export class SwarmScene {
     const pct = (x: number) => `${Math.round(x * 100)}%`;
     const drones = st.hint.follow === "agent";
     const noun = st.hint.noun ?? "agent";
+    const keyLabel = st.hint.keyLabel ?? "shape";
     const rows: [string, string][] = drones
       ? [
           ["decisions", `${s.decisions}`],
           ["answered", String(s.decisions - s.passes)],
-          ["ticks sent", `${s.shown} · ${s.shownPerAgent.toFixed(1)} each`],
+          ...(st.hint.lateness === false ? [] : [["ticks sent", `${s.shown} · ${s.shownPerAgent.toFixed(1)} each`] as [string, string]]),
         ]
       : [
       ["decisions", `${s.decisions}`],
@@ -617,7 +621,7 @@ export class SwarmScene {
     }
     const bars = document.createElement("ul");
     bars.className = "swarm-bars";
-    bars.setAttribute("aria-label", drones ? `${noun}s by shape` : "Specialists per topic");
+    bars.setAttribute("aria-label", drones ? `${noun}s by ${keyLabel}` : "Specialists per topic");
     for (const k of st.hint.keys) {
       const c = counts.get(k) ?? 0;
       const li = document.createElement("li");
@@ -630,7 +634,7 @@ export class SwarmScene {
     }
     const cap = document.createElement("p");
     cap.className = "muted";
-    cap.textContent = drones ? `${noun}s by the shape of their latest recorded answer.` : "Specialists per topic: half an agent's takes or more on one topic.";
+    cap.textContent = drones ? `${noun}s by the ${keyLabel} of their latest recorded answer.` : "Specialists per topic: half an agent's takes or more on one topic.";
     // What the picture is: programs, each deciding on what it is shown.
     const pulse = document.createElement("p");
     pulse.className = "swarm-pulse";
@@ -639,7 +643,9 @@ export class SwarmScene {
     const how = document.createElement("p");
     how.className = "muted";
     how.textContent = drones
-      ? `Each sphere is a ${noun}; the hub ticks, and each ${noun} answers with its shape, in colour. Its ring lights as it answers.`
+      ? st.hint.lateness === false
+        ? `Each sphere is a ${noun}; it answers with its ${keyLabel}, in colour. Its ring lights as it answers.`
+        : `Each sphere is a ${noun}; the hub ticks, and each ${noun} answers with its ${keyLabel}, in colour. Its ring lights as it answers.`
       : "Each sphere is a program; each dot, a post. A program takes a post (a note back, in colour) or lets it pass (grey); its ring lights while it decides.";
     this.hud.append(h, pulse, how, dl, cap, bars);
     this.anchorLabels.forEach((el, i) => {
@@ -704,7 +710,7 @@ export class SwarmScene {
   private updateAgentCaption(): void {
     const f = this.following?.agent;
     if (!f || !this.state || !this.followHooks) return;
-    this.captionText.textContent = agentCaption(this.state.agents[f.i], f.answers, this.followHooks.time(), this.sampled);
+    this.captionText.textContent = agentCaption(this.state.agents[f.i], f.answers, this.followHooks.time(), this.sampled, this.state.hint);
   }
 
   endFollow(fromPartner = false): void {
