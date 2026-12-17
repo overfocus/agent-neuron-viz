@@ -537,6 +537,8 @@ window.addEventListener("message", (e) => {
   if (!viewOrigin || e.origin !== viewOrigin || e.source !== viewFrame.contentWindow) return;
   const d = e.data as { type?: string; id?: unknown };
   if (d?.type === "neuron-select" && (typeof d.id === "string" || d.id === null)) swarm.selectId(d.id);
+  // The view ended its chase itself (a drag, Escape, its own button): end the follow here too.
+  if (d?.type === "follow" && d.id === null && swarm.isFollowing) swarm.endFollow();
   const to = parseClockSeek(e.data);
   if (to !== null && !player.live) {
     player.seek(to);
