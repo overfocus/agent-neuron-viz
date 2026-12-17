@@ -890,8 +890,9 @@ export class SwarmScene {
     this.inspectName.textContent = id;
     (this.selectedLabel.element as HTMLElement).textContent = id;
     this.group.add(this.selectedLabel);
-    this.inspect.hidden = false;
-    this.renderInspect();
+    // While following an agent the caption says what it is doing; the inspector would cover the picture.
+    this.inspect.hidden = !!this.following?.agent;
+    if (!this.inspect.hidden) this.renderInspect();
   }
 
   private renderInspect(): void {
