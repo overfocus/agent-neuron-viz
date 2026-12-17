@@ -94,6 +94,7 @@ panel.
 `?side=<url>` names a second scenario to compare beside it.
 
 - `view`: a page for the view pane, in the scenario file or as `?view=<url>` (the query wins). Only a relative URL or one on the viewer's own origin, http(s), is shown; anything else is refused with a status line. The view takes the other half (beside the swarm; under it below 800 px), so `side` is not drawn with it.
+  A `?view=` in the query opens at once, so the view's own run downloads beside the scenario rather than after it (one named only in the file opens once the file is in). While the scenario downloads, the stage shows its progress ("Loading the run… 45%", from the response's length).
 - `sampled`: the events carry one program in this many while the network lists them all. All are drawn (idle ones grey); picking an unrecorded one says so. A `neuron-select` for an id the network lacks is ignored.
 
 Pane messages (`postMessage`, same origin; attach mode uses the same ones):

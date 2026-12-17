@@ -7,6 +7,7 @@ import { SwarmScene } from "./swarm.ts";
 import type { SwarmHint } from "./swarm-state.ts";
 import type { DescribeBody, Diagnostic, JobState, NetworkDesc, TraceEvent } from "./types.ts";
 import { trips } from "./walk.ts";
+import { counted, progressText } from "./progress.ts";
 import { clockDue, clockMessage, parseClockSeek, sameOriginView } from "./clock.ts";
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
@@ -675,15 +676,32 @@ interface StaticScenario {
 }
 
 /** A scenario file, or the same gzipped (a broadcast trace is many megabytes of JSON): read it either way. */
-async function readScenario(url: string): Promise<StaticScenario> {
+/** While a kept run downloads, its progress in the middle of the stage (and in the status line). */
+const loadingEl = document.createElement("div");
+loadingEl.className = "loading";
+loadingEl.hidden = true;
+
+async function readScenario(url: string, show = false): Promise<StaticScenario> {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${url}: ${r.status} ${r.statusText}`);
+  const total = Number(r.headers.get("content-length")) || null;
+  const say = (n: number) => {
+    if (!show) return;
+    const t = progressText("the run", n, total);
+    loadingEl.textContent = t;
+    status(t);
+  };
+  if (show) {
+    loadingEl.hidden = false;
+    say(0);
+  }
+  const body = r.body ? counted(r.body, say) : null;
   let text: string;
   if (url.endsWith(".gz") || url.includes(".gz?")) {
     if (typeof DecompressionStream === "undefined") throw new Error("this browser cannot unwind a gzipped scenario");
-    text = await new Response(r.body!.pipeThrough(new DecompressionStream("gzip"))).text();
+    text = await new Response(body!.pipeThrough(new DecompressionStream("gzip"))).text();
   } else {
-    text = await r.text();
+    text = body ? await new Response(body).text() : await r.text();
   }
   return JSON.parse(text) as StaticScenario;
 }
@@ -707,13 +725,24 @@ async function playScenario(url: string, sideUrl: string | null, viewUrl: string
   document.body.classList.add("attached", "static");
   for (const el of [networkSel, inputsSel, runBtn]) (el.closest("label") ?? el).setAttribute("hidden", "");
   status("Loading the run…");
-  const s = await readScenario(url);
-  const view = viewUrl || s.view ? sameOriginView(viewUrl || s.view, location.href) : null;
+  $("#stage").append(loadingEl);
+  // A view named in the query opens now, so its own run downloads beside this one, not after it.
+  const early = viewUrl ? sameOriginView(viewUrl, location.href) : null;
+  if (early) setView(early);
+  let s: StaticScenario;
+  try {
+    s = await readScenario(url, true);
+  } finally {
+    loadingEl.hidden = true;
+  }
+  const view = early ?? (s.view ? sameOriginView(s.view, location.href) : null);
   if ((viewUrl || s.view) && !view) status("The view must be a page of this site: not shown.", true);
   showScenario(s);
   // The view takes the other half, so no second swarm beside it.
   if (view) {
-    setView(view);
+    if (!early) setView(view);
+    // The view may have said ready before the run was here: tell it the clock now.
+    sendClock(performance.now(), true);
     return;
   }
   // The comparison is the bigger file and the second thing to arrive: the run is already playing while it loads.
