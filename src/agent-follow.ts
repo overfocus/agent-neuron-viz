@@ -20,10 +20,14 @@ const keyOf = (ev: TraceEvent, hint: SwarmHint): string | null => {
   return typeof v === "string" ? v : null;
 };
 
-/** The agents with recorded traffic of their own (an answer or a quiet reply), in the network's order. */
-export function recordedAgents(events: TraceEvent[], agents: string[]): string[] {
+/**
+ * The agents that can be followed: those with a recorded answer carrying the hint's
+ * key (a drone's shape), in the network's order. Another program that also answers
+ * the hub (the camera drone, whose answers carry no shape) is not one of them.
+ */
+export function recordedAgents(events: TraceEvent[], agents: string[], hint: SwarmHint): string[] {
   const seen = new Set<string>();
-  for (const ev of events) if ((ev.type === "answer" || ev.type === "quiet") && ev.from) seen.add(ev.from);
+  for (const ev of events) if (ev.type === "answer" && ev.from && keyOf(ev, hint) !== null) seen.add(ev.from);
   return agents.filter((a) => seen.has(a));
 }
 
@@ -32,8 +36,8 @@ export function recordedAgents(events: TraceEvent[], agents: string[]): string[]
  * `selected` if it has traffic, else the first agent to answer at or after `t`
  * (the last one to answer, if none does).
  */
-export function pickAgent(events: TraceEvent[], agents: string[], t: number, selected: string | null, current: string | null): string | null {
-  const rec = recordedAgents(events, agents);
+export function pickAgent(events: TraceEvent[], agents: string[], hint: SwarmHint, t: number, selected: string | null, current: string | null): string | null {
+  const rec = recordedAgents(events, agents, hint);
   if (!rec.length) return null;
   if (current !== null) return rec[(rec.indexOf(current) + 1) % rec.length];
   if (selected !== null && rec.includes(selected)) return selected;
