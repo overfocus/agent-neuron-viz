@@ -684,7 +684,8 @@ function showScenario(s: StaticScenario): void {
   renderAbout(s.network, [], []);
   player.load(s.events);
   speedSel.value = "1";
-  player.playing = s.autoplay !== false;
+  // The embedding page's last play/pause wins over the scenario's own autoplay: it can arrive while the run is still loading.
+  player.playing = pageWants ?? s.autoplay !== false;
   status(`${s.title}: ${s.events.length.toLocaleString()} events, replayed from the trace`);
 }
 
@@ -714,13 +715,17 @@ async function playScenario(url: string, sideUrl: string | null, viewUrl: string
 }
 
 // A page that embeds the viewer (the static scenario on a site) can start and stop it as the picture comes into view.
+// What it asked for last is kept, so a scenario that loads after the message still obeys it.
+let pageWants: boolean | null = null;
 window.addEventListener("message", (e: MessageEvent) => {
   if (e.source !== window.parent) return;
   if (e.data === "play") {
+    pageWants = true;
     // A finished run starts again; one that is mid-flight keeps its place.
     if (player.time >= player.duration) player.seek(0);
     player.playing = true;
   } else if (e.data === "pause") {
+    pageWants = false;
     player.playing = false;
   } else return;
   sendClock(performance.now(), true);
