@@ -512,12 +512,17 @@ function setView(u: URL | null) {
 
 // The shared clock (clock.ts): sent when the pane loads, when play/pause/rate/seek change, and ~4/s while playing.
 let lastClock: { playing: boolean; rate: number; at: number } | null = null;
+// An embedding page on this origin gets the same clock, so it can show what the run is doing at the playhead.
+const embedded = window.parent !== window;
 function sendClock(now = performance.now(), force = false) {
-  if (!viewOrigin || viewFrame.hidden) return;
+  const toView = !!viewOrigin && !viewFrame.hidden;
+  if (!toView && !embedded) return;
   const rate = player.speed;
   if (!force && !clockDue(lastClock, player.playing, rate, now)) return;
   lastClock = { playing: player.playing, rate, at: now };
-  viewFrame.contentWindow?.postMessage(clockMessage(player.time, player.playing, rate), viewOrigin);
+  const msg = clockMessage(player.time, player.playing, rate);
+  if (toView) viewFrame.contentWindow?.postMessage(msg, viewOrigin!);
+  if (embedded) window.parent.postMessage(msg, location.origin);
 }
 viewFrame.addEventListener("load", () => sendClock(performance.now(), true));
 

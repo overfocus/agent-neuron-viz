@@ -106,6 +106,8 @@ Pane messages (`postMessage`, same origin; attach mode uses the same ones):
 
 The clock is sent when the pane loads, on every play, pause, seek and rate change (including the embedding page's `"play"` / `"pause"` messages), and every 250 ms while playing so the view can correct drift. A live attach run is not seekable: it ignores `clock-seek`.
 
+When the viewer is itself embedded (a site's iframe), the same `clock` messages go to the parent page, on the viewer's own origin only, so the page can show what the run is doing at the playhead.
+
 ## The swarm view
 
 A demo whose manifest carries `swarm: { hub, key, keys }` is drawn as a swarm
