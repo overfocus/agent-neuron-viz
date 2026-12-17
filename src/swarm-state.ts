@@ -27,6 +27,14 @@ export interface SwarmHint {
   cluster?: boolean;
   /** The bridge sends one agent in `sample` of a big run's agent traffic (bridge/thin.ts). */
   sample?: number;
+  /**
+   * What "follow" follows. 'item' (default): one item's story, played slowly
+   * ("Follow a post"). 'agent': one agent while the run keeps playing ("Follow
+   * a drone"), for a swarm whose agents all answer every tick.
+   */
+  follow?: "item" | "agent";
+  /** What an agent is called in the button and the panel when following agents (default "agent"). */
+  noun?: string;
 }
 
 /** Decisions per second are counted over this much of the run's own time. */

@@ -101,6 +101,8 @@ Pane messages (`postMessage`, same origin; attach mode uses the same ones):
 | Direction | Message |
 |---|---|
 | both | `{type: "neuron-select", id}` (`id` null: none) |
+| viz to view | `{type: "follow", id}`: following that drone began or switched; `id` null: it ended (hints with `follow: "agent"` only) |
+| view to viz | `{type: "follow", id: null}`: the view ended its chase itself (a drag, Escape, its own button); the follow here ends too |
 | viz to view | `{type: "clock", t, playing, rate}`: `t` is ms on the run's clock (the events' `t`) |
 | view to viz | `{type: "clock-seek", t}`: the viz seeks, then sends a clock |
 
@@ -143,6 +145,26 @@ fades back. Then the run carries on as it was. Escape or "Back to the run"
 ends it early. Not while a run is coming in live. While it plays, the camera
 eases in on the hub and the programs it named, and back after; a drag hands
 the camera back.
+
+**Follow a drone.** A hint with `follow: "agent"` (and `noun`, say `"drone"`)
+turns the button into "Follow a drone", for a swarm whose agents all answer every
+tick. It follows one agent: the one selected, if it has recorded traffic, else the
+next to answer at the playhead; press again to move to the next recorded one. The
+run keeps playing at its speed (no slow story). The agent is selected, the camera
+eases to it and holds, the rest fades, and the hub's tick to it and its answer back
+(in its answer's `key` colour) stay lit. The caption follows the playhead and comes
+from the trace alone (`src/agent-follow.ts`, tested): `d-133 · flying helix · 412
+ticks answered, 0 late`, where late is an answer that came after the hub had sent
+the next tick. The button reads "Back to the run"; it, Escape or a drag ends it and
+the camera eases home. The panel then counts decisions, answered, ticks sent and the
+agents by the shape of their latest answer, not the feed's taken/passed. The view
+pane is sent `{type: "follow", id}` when following starts or switches and
+`{type: "follow", id: null}` when it ends (and a `neuron-select`, as any selection
+does); a `neuron-select` from the view while following switches to that agent.
+Without `follow` the hint behaves exactly as before.
+
+Hint fields: `hub`, `key`, `keys`, `item`, `cluster`, `sample`, `follow`
+(`"item"` default, or `"agent"`), `noun` (what an agent is called, default "agent").
 
 **Side by side.** When a swarm run follows a finished run of the same demo
 with the same programs and topics, as `npm run demo feed` runs broadcast and
