@@ -265,3 +265,8 @@ body.swarm-split .swarm-caption, body.view-split .swarm-caption { font-size: 14p
   body.static #legend { display: none; }
   body.static #play { min-width: 44px; min-height: 44px; }
 }
+
+/* A kept run downloading: its progress in the middle of the stage (the swarm's half, when a view is beside it). */
+.loading { position: absolute; top: 50%; left: 0; right: 0; transform: translateY(-50%); text-align: center; color: var(--muted); font-size: 15px; pointer-events: none; z-index: 2; }
+body.view-split .loading { right: 50%; }
+@media (max-width: 800px) { body.view-split .loading { right: 0; top: 25%; } }
