@@ -19,6 +19,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import { nextItem, story, type Story } from "./follow.ts";
+import { agentAnswers, agentCaption, pickAgent, type Answer } from "./agent-follow.ts";
 import { Particles } from "./particles.ts";
 import { drift, fibonacci, SwarmState, type SwarmEffect, type SwarmHint } from "./swarm-state.ts";
 import type { NetworkDesc, TraceEvent } from "./types.ts";
@@ -71,6 +72,8 @@ const CAMERA_EASE = 0.045;
 
 interface Following {
   story: Story;
+  /** Following one agent while the run plays on: its answers, and the index of it. */
+  agent?: { i: number; answers: Answer[] };
   start: number;
   beat: number;
   wasPlaying: boolean;
@@ -178,7 +181,7 @@ export class SwarmScene {
     this.controls.target.copy(v.target);
   }
 
-  /** Is a post being followed? */
+  /** Is a post (or an agent) being followed? */
   get isFollowing(): boolean {
     return this.following !== null;
   }
@@ -252,6 +255,7 @@ export class SwarmScene {
       this.cameraGoal = null;
       this.cameraHome = null;
       this.touchedAt = performance.now();
+      if (this.following?.agent) this.endFollow();
     });
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x223344, 1.5));
     const sun = new THREE.DirectionalLight(0xffffff, 1.1);
@@ -409,12 +413,14 @@ export class SwarmScene {
     const st = this.state!;
     const start = this.clock;
     const duration = FLIGHT_MS / Math.max(0.25, Math.min(this.speed, 4));
+    // Following an agent: only its own ticks and answers stay lit.
+    const fa = this.following?.agent?.i ?? -1;
     switch (f.kind) {
       case "post":
         this.particles.spawn({ from: SOURCE_AT, start, duration, color: this.c3(f.key), size: 1.6 });
         break;
       case "show": {
-        this.particles.spawn({ toAgent: st.index.get(f.to)!, start, duration, color: this.c3(f.key), size: 1 });
+        this.particles.spawn({ toAgent: st.index.get(f.to)!, start, duration, color: this.c3(f.key), size: fa >= 0 && st.index.get(f.to) === fa ? 2 : 1, followed: fa >= 0 && st.index.get(f.to) === fa });
         this.hubFlash = now;
         break;
       }
@@ -423,14 +429,14 @@ export class SwarmScene {
         this.activity[i] = Math.min(1.5, this.activity[i] + 0.5);
         this.flashAt[i] = now;
         this.flashColor[i].set(this.colorOf(f.key));
-        this.particles.spawn({ fromAgent: i, start, duration, color: this.c3(f.key).multiplyScalar(1.25), arc: 6, size: 1.7 });
+        this.particles.spawn({ fromAgent: i, start, duration, color: this.c3(f.key).multiplyScalar(1.25), arc: 6, size: i === fa ? 2.4 : 1.7, followed: i === fa });
         break;
       }
       case "pass": {
         const i = st.index.get(f.agent)!;
         this.activity[i] = Math.min(1.5, this.activity[i] + 0.5);
         const out = this.pos[i].clone().multiplyScalar(1.12);
-        this.particles.spawn({ fromAgent: i, to: out, start, duration: PASS_MS / Math.max(0.25, Math.min(this.speed, 4)), color: PASS_COLOR, size: 0.7 });
+        this.particles.spawn({ fromAgent: i, to: out, start, duration: PASS_MS / Math.max(0.25, Math.min(this.speed, 4)), color: PASS_COLOR, size: 0.7, followed: i === fa });
         break;
       }
     }
@@ -521,13 +527,13 @@ export class SwarmScene {
     const dt = this.running || this.following ? Math.min(100, Math.max(0, now - this.lastFrame)) : 0;
     this.clock += dt;
     this.lastFrame = now;
-    if (this.following) this.stepFollow(now);
+    if (this.following && !this.following.agent) this.stepFollow(now);
     this.focus += ((this.following ? 1 : 0) - this.focus) * 0.08;
     if (this.focus < 0.002) this.focus = 0;
     this.particles.setFocus(this.focus);
     this.followBtn.hidden = !this.showFollow || (!this.following && !this.canFollow);
     this.controls.autoRotate = !this.reducedMotion.matches && !this.following && !this.mirrored;
-    this.followBtn.textContent = this.following ? "Back to the run" : "Follow a post";
+    this.followBtn.textContent = this.following ? "Back to the run" : `Follow a ${this.state?.hint.follow === "agent" ? (this.state.hint.noun ?? "agent") : "post"}`;
     this.layoutAgents(false, now, dt);
     this.particles.setAgents(this.pos);
     this.particles.frame(this.clock, this.renderer.domElement.height * PARTICLE_SIZE);
@@ -540,6 +546,7 @@ export class SwarmScene {
     if (now - this.hudAt > 200) {
       this.renderHud(false);
       this.renderInspect();
+      this.updateAgentCaption();
       this.hudAt = now;
     }
     // A topic on the far side of the sphere would print its name over the hub: fade it with how far round it is.
@@ -560,7 +567,15 @@ export class SwarmScene {
     const s = st.stats();
     const n = st.agents.length;
     const pct = (x: number) => `${Math.round(x * 100)}%`;
-    const rows: [string, string][] = [
+    const drones = st.hint.follow === "agent";
+    const noun = st.hint.noun ?? "agent";
+    const rows: [string, string][] = drones
+      ? [
+          ["decisions", `${s.decisions}`],
+          ["answered", String(s.decisions - s.passes)],
+          ["ticks sent", `${s.shown} · ${s.shownPerAgent.toFixed(1)} each`],
+        ]
+      : [
       ["decisions", `${s.decisions}`],
       ["items in", String(s.items)],
       ["shown", `${s.shown} · ${s.shownPerAgent.toFixed(1)} each`],
@@ -570,7 +585,16 @@ export class SwarmScene {
       ["not taken yet", String(s.untaken)],
       ["top-topic share", `${pct(s.meanShare)} (chance ${pct(1 / Math.max(1, st.hint.keys.length))})`],
     ];
-    const max = Math.max(1, ...s.specialists.values());
+    // Drones: how many last answered with each shape, in place of specialists.
+    const counts = s.specialists;
+    if (drones) {
+      for (const k of st.hint.keys) counts.set(k, 0);
+      for (const r of st.recent) {
+        const k = r.at(-1)?.key;
+        if (k) counts.set(k, (counts.get(k) ?? 0) + 1);
+      }
+    }
+    const max = Math.max(1, ...counts.values());
     this.hud.innerHTML = "";
     const h = document.createElement("h2");
     h.textContent = this.title;
@@ -584,9 +608,9 @@ export class SwarmScene {
     }
     const bars = document.createElement("ul");
     bars.className = "swarm-bars";
-    bars.setAttribute("aria-label", "Specialists per topic");
+    bars.setAttribute("aria-label", drones ? `${noun}s by shape` : "Specialists per topic");
     for (const k of st.hint.keys) {
-      const c = s.specialists.get(k) ?? 0;
+      const c = counts.get(k) ?? 0;
       const li = document.createElement("li");
       li.style.setProperty("--c", this.colorOf(k));
       li.style.setProperty("--w", `${(c / max) * 100}%`);
@@ -597,7 +621,7 @@ export class SwarmScene {
     }
     const cap = document.createElement("p");
     cap.className = "muted";
-    cap.textContent = "Specialists per topic: half an agent's takes or more on one topic.";
+    cap.textContent = drones ? `${noun}s by the shape of their latest recorded answer.` : "Specialists per topic: half an agent's takes or more on one topic.";
     // What the picture is: programs, each deciding on what it is shown.
     const pulse = document.createElement("p");
     pulse.className = "swarm-pulse";
@@ -605,11 +629,13 @@ export class SwarmScene {
     pulse.append(big(n.toLocaleString()), ` ${this.programs} · `, big(Math.round(s.perSecond).toLocaleString()), " decisions/s");
     const how = document.createElement("p");
     how.className = "muted";
-    how.textContent = "Each sphere is a program; each dot, a post. A program takes a post (a note back, in colour) or lets it pass (grey); its ring lights while it decides.";
+    how.textContent = drones
+      ? `Each sphere is a ${noun}; the hub ticks, and each ${noun} answers with its shape, in colour. Its ring lights as it answers.`
+      : "Each sphere is a program; each dot, a post. A program takes a post (a note back, in colour) or lets it pass (grey); its ring lights while it decides.";
     this.hud.append(h, pulse, how, dl, cap, bars);
     this.anchorLabels.forEach((el, i) => {
       const k = st.hint.keys[i];
-      el.textContent = `${k} · ${s.specialists.get(k) ?? 0}`;
+      el.textContent = `${k} · ${counts.get(k) ?? 0}`;
     });
   }
 
@@ -618,6 +644,11 @@ export class SwarmScene {
     const h = this.followHooks;
     const st = this.state;
     if (!h || !st) return;
+    if (st.hint.follow === "agent") {
+      const a = pickAgent(h.events(), st.agents, h.time(), this.selected >= 0 ? st.agents[this.selected] : null, this.following?.agent ? st.agents[this.following.agent.i] : null);
+      if (a) this.followAgent(a);
+      return;
+    }
     const item = nextItem(h.events(), st.hint, new Set(st.agents), h.time());
     if (item) this.followItem(item);
   }
@@ -641,6 +672,32 @@ export class SwarmScene {
     this.caption.hidden = false;
   }
 
+  /** Follow one agent: select it, ease the camera to it and hold, light its traffic, caption it live. The run plays on. */
+  followAgent(id: string): void {
+    const h = this.followHooks;
+    const st = this.state;
+    const i = st?.index.get(id);
+    if (!h || !st || i === undefined || !this.canFollow) return;
+    this.clearFollowLabels();
+    this.following = { story: { item: id, key: null, from: "", t: 0, to: [id], decisions: [] }, agent: { i, answers: agentAnswers(h.events(), st.hint, id) }, start: performance.now(), beat: -1, wasPlaying: false, involved: new Set([i]), labels: [] };
+    if (i !== this.selected) this.select(i);
+    this.cameraHome ??= { position: this.camera.position.clone(), target: this.controls.target.clone() };
+    this.cameraGoal = this.frameStory(this.following.involved);
+    this.captionRows.replaceChildren();
+    this.caption.hidden = false;
+    this.updateAgentCaption();
+    this.onFollow?.(id);
+  }
+
+  /** Told when following an agent starts or switches (its id) and when it ends (null). */
+  onFollow: ((id: string | null) => void) | null = null;
+
+  private updateAgentCaption(): void {
+    const f = this.following?.agent;
+    if (!f || !this.state || !this.followHooks) return;
+    this.captionText.textContent = agentCaption(this.state.agents[f.i], f.answers, this.followHooks.time(), this.sampled);
+  }
+
   endFollow(fromPartner = false): void {
     if (!fromPartner) this.partner?.endFollow(true);
     const f = this.following;
@@ -650,7 +707,8 @@ export class SwarmScene {
     this.caption.hidden = true;
     this.cameraGoal = this.cameraHome;
     this.cameraHome = null;
-    this.followHooks?.resume(f.wasPlaying);
+    if (f.agent) this.onFollow?.(null);
+    else this.followHooks?.resume(f.wasPlaying);
   }
 
   /** How far back the camera must sit for a sphere of this radius to fit the pane, whichever of its sides is narrower. */
@@ -820,6 +878,8 @@ export class SwarmScene {
   select(i: number, tell = true): void {
     if (tell) this.onSelect?.(i >= 0 && this.state ? this.state.agents[i] : null);
     this.selected = i;
+    // While following an agent, picking another one (here or in the view) switches the follow.
+    if (i >= 0 && this.state && this.following?.agent && this.following.agent.i !== i) this.followAgent(this.state.agents[i]);
     this.selectedLabel.removeFromParent();
     const st = this.state;
     if (i < 0 || !st) {

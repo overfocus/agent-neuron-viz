@@ -529,6 +529,10 @@ viewFrame.addEventListener("load", () => sendClock(performance.now(), true));
 swarm.onSelect = (id) => {
   if (viewOrigin) viewFrame.contentWindow?.postMessage({ type: "neuron-select", id }, viewOrigin);
 };
+// Following a drone: tell the view, so its player can chase it; null when it ends.
+swarm.onFollow = (id) => {
+  if (viewOrigin) viewFrame.contentWindow?.postMessage({ type: "follow", id }, viewOrigin);
+};
 window.addEventListener("message", (e) => {
   if (!viewOrigin || e.origin !== viewOrigin || e.source !== viewFrame.contentWindow) return;
   const d = e.data as { type?: string; id?: unknown };
