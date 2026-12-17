@@ -22,17 +22,25 @@ const events: TraceEvent[] = [
 
 describe("follow a drone", () => {
   it("records only agents with traffic of their own, in the network's order", () => {
-    expect(recordedAgents(events, agents)).toEqual(["d-1", "d-3"]);
+    expect(recordedAgents(events, agents, hint)).toEqual(["d-1", "d-3"]);
+  });
+
+  it("never follows a program whose answers carry no key (the camera drone)", () => {
+    const withCamera = [ev({ t: 1, type: "answer", id: "c1", from: "camera", to: ["world"], replyTo: "k1", payload: json({ eye: [0, 0, 0] }) }), ...events];
+    const all = ["camera", ...agents];
+    expect(recordedAgents(withCamera, all, hint)).toEqual(["d-1", "d-3"]);
+    expect(pickAgent(withCamera, all, hint, 0, null, null)).toBe("d-1");
+    expect(pickAgent(withCamera, all, hint, 0, "camera", null)).toBe("d-1");
   });
 
   it("picks the selected recorded agent, else the next to answer at the playhead, and cycles", () => {
-    expect(pickAgent(events, agents, 0, "d-3", null)).toBe("d-3");
-    expect(pickAgent(events, agents, 0, "d-2", null)).toBe("d-1");
-    expect(pickAgent(events, agents, 50, null, null)).toBe("d-3");
-    expect(pickAgent(events, agents, 999, null, null)).toBe("d-1");
-    expect(pickAgent(events, agents, 0, "d-3", "d-1")).toBe("d-3");
-    expect(pickAgent(events, agents, 0, null, "d-3")).toBe("d-1");
-    expect(pickAgent([], agents, 0, null, null)).toBeNull();
+    expect(pickAgent(events, agents, hint, 0, "d-3", null)).toBe("d-3");
+    expect(pickAgent(events, agents, hint, 0, "d-2", null)).toBe("d-1");
+    expect(pickAgent(events, agents, hint, 50, null, null)).toBe("d-3");
+    expect(pickAgent(events, agents, hint, 999, null, null)).toBe("d-1");
+    expect(pickAgent(events, agents, hint, 0, "d-3", "d-1")).toBe("d-3");
+    expect(pickAgent(events, agents, hint, 0, null, "d-3")).toBe("d-1");
+    expect(pickAgent([], agents, hint, 0, null, null)).toBeNull();
   });
 
   it("counts answered and late ticks up to the playhead, and names the latest shape", () => {

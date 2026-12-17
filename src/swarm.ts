@@ -654,7 +654,7 @@ export class SwarmScene {
     const st = this.state;
     if (!h || !st) return;
     if (st.hint.follow === "agent") {
-      const a = pickAgent(h.events(), st.agents, h.time(), this.selected >= 0 ? st.agents[this.selected] : null, this.following?.agent ? st.agents[this.following.agent.i] : null);
+      const a = pickAgent(h.events(), st.agents, st.hint, h.time(), this.selected >= 0 ? st.agents[this.selected] : null, this.following?.agent ? st.agents[this.following.agent.i] : null);
       if (a) this.followAgent(a);
       return;
     }
