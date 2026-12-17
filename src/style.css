@@ -142,6 +142,9 @@ dl.stats dd { margin: 0; font-variant-numeric: tabular-nums; }
 [hidden] { display: none !important; }
 
 @media (max-width: 800px) {
+  /* A view pane goes under the swarm on a phone. */
+  body.view-split .swarm-pane.main { right: 0; bottom: 50%; }
+  .view-pane { left: 0; top: 50%; width: 100%; height: 50%; border-left: 0; border-top: 1px solid var(--border); }
   body { grid-template-rows: auto auto auto; height: auto; }
   main { grid-template-columns: 1fr; }
   #stage { height: 58vh; }

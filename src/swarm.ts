@@ -804,6 +804,9 @@ export class SwarmScene {
     this.select(hit?.instanceId ?? -1);
   }
 
+  /** The recorded traffic is one agent in this many (a static scenario of a big fleet). */
+  sampled = 1;
+
   /** Told of each selection made here (a click, or the close button), by neuron id; null: none. */
   onSelect: ((id: string | null) => void) | null = null;
 
@@ -883,7 +886,7 @@ export class SwarmScene {
       if (d.numbers.length) li.append(el("span", "nums", d.numbers.map(([k, v]) => `${k} ${v}`).join(" · ")));
       ol.append(li);
     }
-    if (!st.recent[i].length) ol.append(el("li", "muted", "Nothing yet."));
+    if (!st.recent[i].length) ol.append(el("li", "muted", this.sampled > 1 && !st.shown[i] && !st.passed[i] ? `Nothing recorded: the trace holds one program in ${this.sampled}.` : "Nothing yet."));
     body.append(ol);
     this.inspectBody.replaceChildren(body);
   }
