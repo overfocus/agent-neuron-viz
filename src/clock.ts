@@ -13,6 +13,8 @@ export interface ClockMessage {
 
 /** While playing, the clock is sent again this often (ms) so the view can correct drift. */
 export const CLOCK_EVERY = 250;
+/** While paused it is sent again this often (ms), so a view that was not yet listening (still loading its run) holds too. */
+export const CLOCK_PAUSED_EVERY = 2000;
 
 export function clockMessage(t: number, playing: boolean, rate: number): ClockMessage {
   return { type: "clock", t: Math.max(0, Math.round(t)), playing, rate };
@@ -24,11 +26,11 @@ export function parseClockSeek(data: unknown): number | null {
   return d && d.type === "clock-seek" && typeof d.t === "number" && Number.isFinite(d.t) ? Math.max(0, d.t) : null;
 }
 
-/** Whether a clock message is due: the state changed, or it is playing and the last one is old. */
+/** Whether a clock message is due: the state changed, or the last one is old (CLOCK_EVERY playing, CLOCK_PAUSED_EVERY paused). */
 export function clockDue(last: { playing: boolean; rate: number; at: number } | null, playing: boolean, rate: number, now: number): boolean {
   if (!last) return true;
   if (last.playing !== playing || last.rate !== rate) return true;
-  return playing && now - last.at >= CLOCK_EVERY;
+  return now - last.at >= (playing ? CLOCK_EVERY : CLOCK_PAUSED_EVERY);
 }
 
 /** The page a static scenario may show in its view pane: relative, or the viewer's own origin; http(s) only. */

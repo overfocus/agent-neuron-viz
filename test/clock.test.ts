@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLOCK_EVERY, clockDue, clockMessage, parseClockSeek, sameOriginView } from "../src/clock.ts";
+import { CLOCK_EVERY, CLOCK_PAUSED_EVERY, clockDue, clockMessage, parseClockSeek, sameOriginView } from "../src/clock.ts";
 
 describe("clock messages", () => {
   it("builds the message the view gets", () => {
@@ -20,7 +20,8 @@ describe("clock messages", () => {
     expect(clockDue(last, true, 1, 1000 + CLOCK_EVERY)).toBe(true);
     expect(clockDue(last, false, 1, 1001)).toBe(true);
     expect(clockDue(last, true, 4, 1001)).toBe(true);
-    expect(clockDue({ playing: false, rate: 1, at: 0 }, false, 1, 99999)).toBe(false);
+    expect(clockDue({ playing: false, rate: 1, at: 0 }, false, 1, CLOCK_PAUSED_EVERY - 1)).toBe(false);
+    expect(clockDue({ playing: false, rate: 1, at: 0 }, false, 1, CLOCK_PAUSED_EVERY)).toBe(true);
   });
 });
 

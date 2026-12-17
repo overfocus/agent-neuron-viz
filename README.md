@@ -104,7 +104,7 @@ Pane messages (`postMessage`, same origin; attach mode uses the same ones):
 | viz to view | `{type: "clock", t, playing, rate}`: `t` is ms on the run's clock (the events' `t`) |
 | view to viz | `{type: "clock-seek", t}`: the viz seeks, then sends a clock |
 
-The clock is sent when the pane loads, on every play, pause, seek and rate change (including the embedding page's `"play"` / `"pause"` messages), and every 250 ms while playing so the view can correct drift. A live attach run is not seekable: it ignores `clock-seek`.
+The clock is sent when the pane loads, on every play, pause, seek and rate change (including the embedding page's `"play"` / `"pause"` messages), every 250 ms while playing so the view can correct drift, and every 2 s while paused so a view still loading its run holds too. A live attach run is not seekable: it ignores `clock-seek`.
 
 When the viewer is itself embedded (a site's iframe), the same `clock` messages go to the parent page, on the viewer's own origin only, so the page can show what the run is doing at the playhead.
 
