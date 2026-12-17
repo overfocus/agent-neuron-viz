@@ -182,6 +182,15 @@ export class SwarmScene {
   }
 
   /** Is a post (or an agent) being followed? */
+  /** The selected program's id, or null. */
+  get selectedId(): string | null {
+    return this.selected >= 0 && this.state ? this.state.agents[this.selected] : null;
+  }
+  /** The agent being followed (a hint with follow "agent"), or null. */
+  get followedId(): string | null {
+    const f = this.following?.agent;
+    return f && this.state ? this.state.agents[f.i] : null;
+  }
   get isFollowing(): boolean {
     return this.following !== null;
   }

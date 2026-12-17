@@ -102,6 +102,7 @@ Pane messages (`postMessage`, same origin; attach mode uses the same ones):
 |---|---|
 | both | `{type: "neuron-select", id}` (`id` null: none) |
 | viz to view | `{type: "follow", id}`: following that drone began or switched; `id` null: it ended (hints with `follow: "agent"` only) |
+| view to viz | `{type: "ready"}`: the view is listening (its own run has loaded); viz sends the clock, the selection and any follow again |
 | view to viz | `{type: "follow", id: null}`: the view ended its chase itself (a drag, Escape, its own button); the follow here ends too |
 | viz to view | `{type: "clock", t, playing, rate}`: `t` is ms on the run's clock (the events' `t`) |
 | view to viz | `{type: "clock-seek", t}`: the viz seeks, then sends a clock |

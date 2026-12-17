@@ -537,6 +537,14 @@ window.addEventListener("message", (e) => {
   if (!viewOrigin || e.origin !== viewOrigin || e.source !== viewFrame.contentWindow) return;
   const d = e.data as { type?: string; id?: unknown };
   if (d?.type === "neuron-select" && (typeof d.id === "string" || d.id === null)) swarm.selectId(d.id);
+  // The view is listening now (its own run has loaded): say again what it may have missed while it loaded.
+  if (d?.type === "ready") {
+    sendClock(performance.now(), true);
+    const sel = swarm.selectedId;
+    if (sel) viewFrame.contentWindow?.postMessage({ type: "neuron-select", id: sel }, viewOrigin);
+    const fol = swarm.followedId;
+    if (fol) viewFrame.contentWindow?.postMessage({ type: "follow", id: fol }, viewOrigin);
+  }
   // The view ended its chase itself (a drag, Escape, its own button): end the follow here too.
   if (d?.type === "follow" && d.id === null && swarm.isFollowing) swarm.endFollow();
   const to = parseClockSeek(e.data);
