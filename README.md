@@ -88,6 +88,26 @@ neuron breathes and its label says `waiting N` while the desk waits on a
 person, an effect neuron carries a ⚑, and the desk's people are linked in the
 panel.
 
+## Static scenario and the view pane
+
+`?scenario=<url>` (a `.json` or `.json.gz`) plays a kept run with no engine and no bridge: `{title, network, swarm, events, autoplay?, side?, view?, sampled?}`.
+`?side=<url>` names a second scenario to compare beside it.
+
+- `view`: a page for the view pane, in the scenario file or as `?view=<url>` (the query wins). Only a relative URL or one on the viewer's own origin, http(s), is shown; anything else is refused with a status line. The view takes the other half (beside the swarm; under it below 800 px), so `side` is not drawn with it.
+- `sampled`: the events carry one program in this many while the network lists them all. All are drawn (idle ones grey); picking an unrecorded one says so. A `neuron-select` for an id the network lacks is ignored.
+
+Pane messages (`postMessage`, same origin; attach mode uses the same ones):
+
+| Direction | Message |
+|---|---|
+| both | `{type: "neuron-select", id}` (`id` null: none) |
+| viz to view | `{type: "clock", t, playing, rate}`: `t` is ms on the run's clock (the events' `t`) |
+| view to viz | `{type: "clock-seek", t}`: the viz seeks, then sends a clock |
+
+The clock is sent when the pane loads, on every play, pause, seek and rate change (including the embedding page's `"play"` / `"pause"` messages), every 250 ms while playing so the view can correct drift, and every 2 s while paused so a view still loading its run holds too. A live attach run is not seekable: it ignores `clock-seek`.
+
+When the viewer is itself embedded (a site's iframe), the same `clock` messages go to the parent page, on the viewer's own origin only, so the page can show what the run is doing at the playhead.
+
 ## The swarm view
 
 A demo whose manifest carries `swarm: { hub, key, keys }` is drawn as a swarm

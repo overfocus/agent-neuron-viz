@@ -166,6 +166,12 @@ body.view-split .swarm-pane.main { right: 50%; }
 body.static main { grid-template-columns: 1fr; }
 body.static #panel { display: none; }
 
+@media (max-width: 800px) {
+  /* A view pane goes under the swarm on a phone (after the side-by-side rules above, so it wins). */
+  body.view-split .swarm-pane.main { right: 0; bottom: 50%; }
+  .view-pane { left: 0; top: 50%; width: 100%; height: 50%; border-left: 0; border-top: 1px solid var(--border); }
+}
+
 body.swarm-split .swarm-pane.main { left: 50%; }
 body.swarm-split .swarm-pane.side { display: block; right: 50%; border-right: 1px solid var(--border); }
 body.swarm-split .swarm-hud, body.view-split .swarm-hud { width: min(232px, calc(100% - 24px)); font-size: 12px; padding: 8px 10px; }

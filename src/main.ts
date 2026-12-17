@@ -7,6 +7,7 @@ import { SwarmScene } from "./swarm.ts";
 import type { SwarmHint } from "./swarm-state.ts";
 import type { DescribeBody, Diagnostic, JobState, NetworkDesc, TraceEvent } from "./types.ts";
 import { trips } from "./walk.ts";
+import { clockDue, clockMessage, parseClockSeek, sameOriginView } from "./clock.ts";
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const networkSel = $<HTMLSelectElement>("#network");
@@ -398,6 +399,7 @@ function syncTimeline() {
   playBtn.textContent = player.playing ? "❚❚" : "▶";
   playBtn.setAttribute("aria-label", player.playing ? "Pause" : "Play");
   count.textContent = has ? `${player.fired} / ${player.events.length}` : "";
+  sendClock();
 }
 
 playBtn.addEventListener("click", () => {
@@ -406,15 +408,18 @@ playBtn.addEventListener("click", () => {
     if (player.time >= player.duration) player.seek(0);
     player.playing = true;
   }
+  sendClock(performance.now(), true);
 });
 scrub.addEventListener("input", () => {
   player.seek(Number(scrub.value));
   renderSelected();
+  sendClock(performance.now(), true);
 });
 speedSel.addEventListener("change", () => {
   player.speed = Number(speedSel.value);
   scene.speed = player.speed;
   swarm.speed = player.speed;
+  sendClock(performance.now(), true);
 });
 networkSel.addEventListener("change", () => {
   history.replaceState(null, "", `?network=${encodeURIComponent(networkSel.value)}`);
@@ -496,14 +501,30 @@ function localView(url: string | undefined): URL | null {
   }
 }
 
-function setView(url: string | undefined) {
-  const u = localView(url);
+function setView(u: URL | null) {
   document.body.classList.toggle("view-split", !!u);
   viewFrame.hidden = !u;
   viewOrigin = u?.origin ?? null;
   if (u && viewFrame.src !== u.href) viewFrame.src = u.href;
   if (!u) viewFrame.removeAttribute("src");
+  lastClock = null;
 }
+
+// The shared clock (clock.ts): sent when the pane loads, when play/pause/rate/seek change, and ~4/s while playing.
+let lastClock: { playing: boolean; rate: number; at: number } | null = null;
+// An embedding page on this origin gets the same clock, so it can show what the run is doing at the playhead.
+const embedded = window.parent !== window;
+function sendClock(now = performance.now(), force = false) {
+  const toView = !!viewOrigin && !viewFrame.hidden;
+  if (!toView && !embedded) return;
+  const rate = player.speed;
+  if (!force && !clockDue(lastClock, player.playing, rate, now)) return;
+  lastClock = { playing: player.playing, rate, at: now };
+  const msg = clockMessage(player.time, player.playing, rate);
+  if (toView) viewFrame.contentWindow?.postMessage(msg, viewOrigin!);
+  if (embedded) window.parent.postMessage(msg, location.origin);
+}
+viewFrame.addEventListener("load", () => sendClock(performance.now(), true));
 
 swarm.onSelect = (id) => {
   if (viewOrigin) viewFrame.contentWindow?.postMessage({ type: "neuron-select", id }, viewOrigin);
@@ -512,6 +533,12 @@ window.addEventListener("message", (e) => {
   if (!viewOrigin || e.origin !== viewOrigin || e.source !== viewFrame.contentWindow) return;
   const d = e.data as { type?: string; id?: unknown };
   if (d?.type === "neuron-select" && (typeof d.id === "string" || d.id === null)) swarm.selectId(d.id);
+  const to = parseClockSeek(e.data);
+  if (to !== null && !player.live) {
+    player.seek(to);
+    renderSelected();
+    sendClock(performance.now(), true);
+  }
 });
 
 function attach() {
@@ -534,7 +561,7 @@ function attach() {
     }
     current = body.network;
     people = r.manifest.people ?? [];
-    setView(r.manifest.view);
+    setView(localView(r.manifest.view));
     const hint = r.manifest.swarm;
     if (hint && body.network.neurons.some((n) => n.id === hint.hub)) {
       useSwarm(true);
@@ -543,7 +570,7 @@ function attach() {
       const run: SwarmRun = { demo: r.manifest.demo, title: r.manifest.title ?? r.manifest.demo, network: body.network, hint };
       thisSwarm = run;
       // The demo's own view takes the other half; else an earlier run of it, to compare.
-      setSide(!localView(r.manifest.view) && lastSwarm && lastSwarm.demo === run.demo && pairs(lastSwarm, run) ? lastSwarm : null);
+      setSide(!viewOrigin && lastSwarm && lastSwarm.demo === run.demo && pairs(lastSwarm, run) ? lastSwarm : null);
     } else {
       useSwarm(false);
       thisSwarm = null;
@@ -627,6 +654,10 @@ interface StaticScenario {
   events: TraceEvent[];
   /** Start at once (default true); a page may prefer to wait for a click. */
   autoplay?: boolean;
+  /** A page of this site (relative, or the viewer's own origin) for the view pane, kept in step by the shared clock. `?view=` wins. */
+  view?: string;
+  /** The events carry one drone in this many (the network lists them all): the rest are drawn idle, and say so when picked. */
+  sampled?: number;
 }
 
 /** A scenario file, or the same gzipped (a broadcast trace is many megabytes of JSON): read it either way. */
@@ -649,6 +680,7 @@ function showScenario(s: StaticScenario): void {
   useSwarm(true);
   scene.clear();
   swarm.show(s.network, s.swarm, s.title);
+  swarm.sampled = s.sampled ?? 1;
   renderAbout(s.network, [], []);
   player.load(s.events);
   speedSel.value = "1";
@@ -656,12 +688,19 @@ function showScenario(s: StaticScenario): void {
   status(`${s.title}: ${s.events.length.toLocaleString()} events, replayed from the trace`);
 }
 
-async function playScenario(url: string, sideUrl: string | null): Promise<void> {
+async function playScenario(url: string, sideUrl: string | null, viewUrl: string | null): Promise<void> {
   document.body.classList.add("attached", "static");
   for (const el of [networkSel, inputsSel, runBtn]) (el.closest("label") ?? el).setAttribute("hidden", "");
   status("Loading the run…");
   const s = await readScenario(url);
+  const view = viewUrl || s.view ? sameOriginView(viewUrl || s.view, location.href) : null;
+  if ((viewUrl || s.view) && !view) status("The view must be a page of this site: not shown.", true);
   showScenario(s);
+  // The view takes the other half, so no second swarm beside it.
+  if (view) {
+    setView(view);
+    return;
+  }
   // The comparison is the bigger file and the second thing to arrive: the run is already playing while it loads.
   if (sideUrl) {
     try {
@@ -683,7 +722,8 @@ window.addEventListener("message", (e: MessageEvent) => {
     player.playing = true;
   } else if (e.data === "pause") {
     player.playing = false;
-  }
+  } else return;
+  sendClock(performance.now(), true);
 });
 
 // Dev only: a handle for browser checks.
@@ -692,6 +732,6 @@ if (import.meta.env.DEV) Object.assign(window, { __viz: { scene, player, swarm }
 renderLegend();
 requestAnimationFrame(loop);
 const params = new URLSearchParams(location.search);
-if (params.get("scenario")) playScenario(params.get("scenario")!, params.get("side")).catch((e) => status(`The scenario did not load: ${(e as Error).message}`, true));
+if (params.get("scenario")) playScenario(params.get("scenario")!, params.get("side"), params.get("view")).catch((e) => status(`The scenario did not load: ${(e as Error).message}`, true));
 else if (params.has("attach")) attach();
 else loadLists().catch((e) => status(`The bridge is not answering: ${(e as Error).message}`, true));
