@@ -168,6 +168,19 @@ Without `follow` the hint behaves exactly as before.
 Hint fields: `hub`, `key`, `keys`, `item`, `cluster`, `sample`, `follow`
 (`"item"` default, or `"agent"`), `noun` (what an agent is called, default "agent").
 
+The words of `follow: "agent"` are the hint's, and read as drones' when absent:
+`doing` (the caption's verb before the key, default `flying`), `answers` (what
+an answer is called, plural, default `ticks answered`), `lateness` (default
+true; false drops `, N late` and the panel's `ticks sent`, for agents driven by
+a clock source's ticks rather than the hub's signals) and `keyLabel` (the
+panel's name for the key, default `shape`). An ant colony's hint,
+`{hub: "nest", key: "food", keys, cluster: true, follow: "agent", noun: "ant",
+doing: "carrying", answers: "trips", lateness: false, keyLabel: "food"}`, reads
+`a-12 · carrying seeds · 7 trips`. Which agents can be followed, and the
+caption, read only who answered and the key in the answer, so agents that
+answer a source, not the hub, work. With `cluster: true` the followed agent
+drifts toward the key it takes most and the camera follows it as it goes.
+
 **Side by side.** When a swarm run follows a finished run of the same demo
 with the same programs and topics, as `npm run demo feed` runs broadcast and
 then the feed on the same posts, the earlier run plays in a second pane on the

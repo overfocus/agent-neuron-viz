@@ -35,6 +35,14 @@ export interface SwarmHint {
   follow?: "item" | "agent";
   /** What an agent is called in the button and the panel when following agents (default "agent"). */
   noun?: string;
+  /** follow "agent": the caption's verb before the key (default "flying"; an ant: "carrying"). */
+  doing?: string;
+  /** follow "agent": what its answers are called, plural, in the caption (default "ticks answered"; an ant: "trips"). */
+  answers?: string;
+  /** follow "agent": false when the agents answer a clock, not the hub's signals, so "late" means nothing: drops ", N late" and the hub's "ticks sent" (default true). */
+  lateness?: boolean;
+  /** follow "agent": the panel's name for the key (default "shape"; an ant: "food"). */
+  keyLabel?: string;
 }
 
 /** Decisions per second are counted over this much of the run's own time. */

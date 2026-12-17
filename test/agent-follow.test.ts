@@ -63,3 +63,53 @@ describe("follow a drone", () => {
     expect(nextItem(evs, feed, new Set(["a1"]), 0)).toBe("p1");
   });
 });
+
+// An ant-like run: a clock source's ticks drive the ants, which answer the source
+// (not the hub) with the food they carry; the nest then drums to every ant.
+describe("follow an ant", () => {
+  const ants = ["a-0", "a-1", "a-2"];
+  const antHint = { hub: "nest", key: "food", keys: ["seeds", "nectar"], cluster: true, follow: "agent" as const, noun: "ant", doing: "carrying", answers: "trips", lateness: false, keyLabel: "food" };
+  const trace: TraceEvent[] = [
+    ev({ t: 0, type: "signal", id: "c1", from: "clock", to: ants }),
+    ev({ t: 5, type: "answer", id: "r1", from: "a-1", to: ["clock"], replyTo: "c1", payload: json({ food: "seeds" }) }),
+    ev({ t: 6, type: "answer", id: "r2", from: "a-0", to: ["clock"], replyTo: "c1", payload: json({ idle: true }) }),
+    ev({ t: 7, type: "signal", id: "d1", from: "nest", to: ants }),
+    ev({ t: 100, type: "signal", id: "c2", from: "clock", to: ants }),
+    ev({ t: 104, type: "answer", id: "r3", from: "a-1", to: ["clock"], replyTo: "c2", payload: json({ food: "nectar" }) }),
+    ev({ t: 106, type: "answer", id: "r4", from: "a-2", to: ["clock"], replyTo: "c2", payload: json({ food: "seeds" }) }),
+  ];
+
+  it("records the ants whose answers carry food, though they answer a source", () => {
+    expect(recordedAgents(trace, ants, antHint)).toEqual(["a-1", "a-2"]);
+  });
+
+  it("picks by selection, playhead and rotation", () => {
+    expect(pickAgent(trace, ants, antHint, 0, null, null)).toBe("a-1");
+    expect(pickAgent(trace, ants, antHint, 105, null, null)).toBe("a-2");
+    expect(pickAgent(trace, ants, antHint, 0, "a-0", null)).toBe("a-1");
+    expect(pickAgent(trace, ants, antHint, 0, "a-2", null)).toBe("a-2");
+    expect(pickAgent(trace, ants, antHint, 0, null, "a-2")).toBe("a-1");
+  });
+
+  it("says trips, not ticks, and no lateness", () => {
+    const a = agentAnswers(trace, antHint, "a-1");
+    expect(a.map((x) => x.late)).toEqual([false, false]);
+    expect(agentCaption("a-1", a, 50, 1, antHint)).toBe("a-1 · carrying seeds · 1 trip");
+    expect(agentCaption("a-1", a, 200, 1, antHint)).toBe("a-1 · carrying nectar · 2 trips");
+    expect(agentCaption("a-1", a, 1, 1, antHint)).toBe("a-1 · no answer yet · 0 trips");
+  });
+});
+
+describe("caption words", () => {
+  const a = agentAnswers(events, hint, "d-1");
+  it("keeps the drone caption when the hint names no words", () => {
+    expect(agentCaption("d-1", a, 300, 1, hint)).toBe("d-1 · flying ring · 3 ticks answered, 1 late");
+    expect(agentCaption("d-1", a, 50, 1, hint)).toBe("d-1 · flying helix · 1 tick answered, 0 late");
+  });
+  it("lateness off drops only the late part", () => {
+    expect(agentCaption("d-1", a, 300, 4, { lateness: false })).toBe("d-1 · flying ring · 3 ticks answered (recorded)");
+  });
+  it("takes the verb and the answers' name from the hint", () => {
+    expect(agentCaption("d-1", a, 300, 1, { doing: "tracing", answers: "laps" })).toBe("d-1 · tracing ring · 3 laps, 1 late");
+  });
+});
