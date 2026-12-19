@@ -1,14 +1,15 @@
-// The bridge against the real engine: `neuron-engine mcp` from the sibling
-// agent-neuron checkout (build it with `cargo build` in rust-engine first).
+// The bridge against the real engine: `neuron-engine mcp`, found by bridge/engine.ts
+// (build it with `cargo build` in agent-neuron/rust-engine, or set NEURON_ENGINE).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createServer, type Server } from "node:http";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { createBridge } from "../bridge/api.ts";
+import { engineForTests } from "../bridge/engine.ts";
 
-const root = path.resolve(process.env.AGENT_NEURON_ROOT ?? path.join(import.meta.dirname, "../../agent-neuron"));
-const engine = process.env.NEURON_ENGINE ?? path.join(root, "rust-engine/target/debug/neuron-engine");
-const ready = existsSync(engine);
+const { root, engine: found } = engineForTests();
+const ready = found !== null;
+const engine = found ?? "";
 
 let server: Server;
 let base = "";
