@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error: a plain .mjs tool with no types
 import { withBrain } from "../bin/brain-scenario.mjs";
+import { resolveNext } from "../src/clock.ts";
 import { BrainState, MAX_IDLE, colourKeys, hasPeers, pacedTime, type BrainHint } from "../src/brain.ts";
 import { Player } from "../src/player.ts";
 import type { TraceEvent } from "../src/types.ts";
@@ -44,6 +45,7 @@ describe("pace", () => {
     expect(pacedTime(100, 1000, 1, 100, 110)).toBe(110);
     // The next event is a long way off: the clock jumps to MAX_IDLE of play before it.
     expect(pacedTime(0, 0, 1, 100, 250)).toBe(250 - MAX_IDLE / 100);
+    expect(pacedTime(0, 0, 1, 100, 250)).toBe(238);
   });
 
   it("slows a player without changing the events' t", () => {
@@ -59,7 +61,17 @@ describe("pace", () => {
     expect(fired).toEqual([0, 10]);
     p.tick(0, 100);
     // 500 is far off: the gap is skipped to MAX_IDLE of play before it.
-    expect(p.time).toBeGreaterThan(400);
+    expect(p.time).toBe(500 - MAX_IDLE / 100 + 1);
+  });
+});
+
+describe("resolveNext", () => {
+  const page = "https://site.example/viewer/index.html?scenario=/scenes/brain-12.json.gz";
+  it("resolves against the scenario file, then holds to the page's origin", () => {
+    expect(resolveNext("brain-100.json.gz", "/scenes/brain-12.json.gz", page)?.pathname).toBe("/scenes/brain-100.json.gz");
+    expect(resolveNext("/x.json", "/scenes/a.json", page)?.pathname).toBe("/x.json");
+    expect(resolveNext("brain-100.json", "https://other.example/s/a.json", page)).toBeNull();
+    expect(resolveNext("https://other.example/b.json", "/scenes/a.json", page)).toBeNull();
   });
 });
 

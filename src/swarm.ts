@@ -252,6 +252,7 @@ export class SwarmScene {
     this.followBtn.className = "swarm-follow";
     this.followBtn.addEventListener("click", () => (this.following ? this.endFollow() : this.followNext()));
     this.colourBtn.type = "button";
+    this.colourBtn.hidden = true;
     this.colourBtn.className = "swarm-follow";
     this.colourBtn.addEventListener("click", () => this.brain?.setBy(this.brain.by === "vault" ? "peer" : "vault"));
     this.statsBtn.type = "button";
@@ -417,6 +418,7 @@ export class SwarmScene {
         if (o instanceof THREE.Mesh || o instanceof THREE.Line || o instanceof THREE.LineSegments) {
           o.geometry.dispose();
           (o.material as THREE.Material).dispose();
+          if (o instanceof THREE.InstancedMesh) o.dispose();
         }
       });
     }

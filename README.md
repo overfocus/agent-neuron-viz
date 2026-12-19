@@ -123,6 +123,8 @@ pace: 300                       // play-time per run-time: a 15 ms question take
 next: { url, label, auto? }     // the zoom: a button (and the page's "next" message; `auto`: at the run's end) loads that scenario, camera easing out
 ```
 
+A relative `next.url` resolves against the scenario file's own URL (so `brain-100.json.gz` beside `/scenes/brain-12.json.gz` loads `/scenes/brain-100.json.gz`), and must then be on the viewer's origin. The `next` scenario's own `view` and `side` are not applied, and it sets the speed back to 1×; a failed load keeps the button.
+
 Events read (payload `kind`): `ask`/`write` from a source to the hub; `answer` from the hub (cites `cites[id]`); `written` / `refused` (+ `reason`) answers from a vault. `pace` slows the replay and skips a stretch with no events after about 1.2 s of play; the scrubber and the shared clock stay in run time (`rate` is speed over pace). Reduced motion: no particles or easing; lights, rings and the zoom still show, as colour changes and cuts. `node bin/brain-scenario.mjs <scenario> <brain.json> <out> [--pace N] [--next url --label text [--auto]]` builds the block from the demo's record of the run.
 
 ## The swarm view

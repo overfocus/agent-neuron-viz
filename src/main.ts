@@ -8,7 +8,7 @@ import type { SwarmHint } from "./swarm-state.ts";
 import type { DescribeBody, Diagnostic, JobState, NetworkDesc, TraceEvent } from "./types.ts";
 import { trips } from "./walk.ts";
 import { counted, progressText } from "./progress.ts";
-import { clockDue, clockMessage, parseClockSeek, sameOriginView } from "./clock.ts";
+import { clockDue, clockMessage, parseClockSeek, resolveNext, sameOriginView } from "./clock.ts";
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const networkSel = $<HTMLSelectElement>("#network");
@@ -724,24 +724,26 @@ nextBtn.className = "swarm-follow swarm-next";
 nextBtn.hidden = true;
 let nextTo: NonNullable<StaticScenario["next"]> | null = null;
 let nextAuto = false;
-function setNext(n: StaticScenario["next"]): void {
-  nextTo = n && sameOriginView(n.url, location.href) ? n : null;
+function setNext(n: StaticScenario["next"], scenarioUrl: string): void {
+  const to = n && resolveNext(n.url, scenarioUrl, location.href);
+  nextTo = n && to ? { ...n, url: to.href } : null;
   nextAuto = !!nextTo?.auto;
   nextBtn.hidden = !nextTo;
   nextBtn.textContent = nextTo?.label ?? "";
   if (nextBtn.hidden) nextBtn.remove();
-  else $("#stage").append(nextBtn);
+  else document.querySelector(".swarm-pane.main")?.append(nextBtn);
 }
 async function goNext(): Promise<void> {
-  const n = nextTo && sameOriginView(nextTo.url, location.href);
-  if (!n) return;
+  const was = nextTo;
+  if (!was) return;
   nextTo = null;
   nextBtn.disabled = true;
   try {
-    const s = await readScenario(n.href);
-    showScenario(s);
+    showScenario(await readScenario(was.url), was.url);
     swarm.zoomOut();
   } catch (e) {
+    // It did not load: the button stays, to try again.
+    nextTo = was;
     status(`The next scenario did not load: ${(e as Error).message}`, true);
   } finally {
     nextBtn.disabled = false;
@@ -749,7 +751,7 @@ async function goNext(): Promise<void> {
 }
 nextBtn.addEventListener("click", () => void goNext());
 
-function showScenario(s: StaticScenario): void {
+function showScenario(s: StaticScenario, url: string): void {
   if (!s.network.neurons.some((n) => n.id === s.swarm.hub)) throw new Error("the hub the scenario names is not in its network");
   current = s.network;
   useSwarm(true);
@@ -760,7 +762,8 @@ function showScenario(s: StaticScenario): void {
   player.pace = s.pace && s.pace > 1 ? s.pace : 1;
   player.load(s.events);
   speedSel.value = "1";
-  setNext(s.next);
+  player.speed = swarm.speed = side.speed = scene.speed = 1;
+  setNext(s.next, url);
   // The embedding page's last play/pause wins over the scenario's own autoplay: it can arrive while the run is still loading.
   player.playing = pageWants ?? s.autoplay !== false;
   status(`${s.title}: ${s.events.length.toLocaleString()} events, replayed from the trace`);
@@ -782,7 +785,7 @@ async function playScenario(url: string, sideUrl: string | null, viewUrl: string
   }
   const view = early ?? (s.view ? sameOriginView(s.view, location.href) : null);
   if ((viewUrl || s.view) && !view) status("The view must be a page of this site: not shown.", true);
-  showScenario(s);
+  showScenario(s, url);
   // The view takes the other half, so no second swarm beside it.
   if (view) {
     if (!early) setView(view);

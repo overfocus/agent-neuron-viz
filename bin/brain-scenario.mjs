@@ -21,13 +21,13 @@ export function withBrain(scenario, record, { pace, next } = {}) {
     const v = vaults[w.vault];
     if (v && w.result === "applied" && !v.notes?.some((n) => n.id === w.note)) (v.notes ??= []).push({ id: w.note, new: true });
   }
-  const cites = Object.fromEntries((record.questions ?? []).map((q) => [q.id, q.cited.map((c) => c.note)]));
+  const cites = Object.fromEntries((record.questions ?? []).map((q) => [q.id, (q.cited ?? []).map((c) => c.note)]));
   return { ...scenario, ...(pace ? { pace } : {}), ...(next ? { next } : {}), swarm: { ...scenario.swarm, cluster: false, brain: { vaults, cites } } };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [inFile, recordFile, outFile, ...rest] = process.argv.slice(2);
-  const opt = (k) => rest[rest.indexOf(k) + 1];
+  const opt = (k) => (rest.includes(k) ? rest[rest.indexOf(k) + 1] : undefined);
   if (!outFile) throw new Error("usage: brain-scenario.mjs <scenario> <brain.json> <out> [--pace N] [--next url --label text [--auto]]");
   const out = withBrain(read(inFile), read(recordFile), {
     pace: rest.includes("--pace") ? Number(opt("--pace")) : undefined,

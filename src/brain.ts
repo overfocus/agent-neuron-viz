@@ -69,7 +69,7 @@ export class BrainState {
     const d = data(ev);
     if (!d) return [];
     const kind = d.kind;
-    if (ev.type === "signal" && ev.to?.includes(this.hub) && (kind === "ask" || kind === "write") && ev.from && !(ev.from in this.hint.vaults)) {
+    if (ev.type === "signal" && ev.to?.includes(this.hub) && (kind === "ask" || kind === "write") && ev.from && !Object.hasOwn(this.hint.vaults, ev.from)) {
       const write = kind === "write";
       if (write) this.writes++;
       else this.asked++;
@@ -81,11 +81,11 @@ export class BrainState {
       for (const n of notes) this.cited.add(n);
       return [{ kind: "cite", id: str(d.id), notes }];
     }
-    if (ev.from && ev.from in this.hint.vaults && kind === "written") {
+    if (ev.from && Object.hasOwn(this.hint.vaults, ev.from) && kind === "written") {
       this.written.add(str(d.note));
       return [{ kind: "written", vault: ev.from, note: str(d.note) }];
     }
-    if (ev.from && ev.from in this.hint.vaults && kind === "refused") {
+    if (ev.from && Object.hasOwn(this.hint.vaults, ev.from) && kind === "refused") {
       const r = { vault: ev.from, note: str(d.note), reason: str(d.reason) || "refused" };
       this.refused.push(r);
       return [{ kind: "refused", ...r }];
