@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLOCK_EVERY, CLOCK_PAUSED_EVERY, clockDue, clockMessage, parseClockSeek, sameOriginView } from "../src/clock.ts";
+import { CLOCK_EVERY, CLOCK_PAUSED_EVERY, clockDue, clockMessage, parseClockSeek, queryAutoplay, sameOriginView } from "../src/clock.ts";
 
 describe("clock messages", () => {
   it("builds the message the view gets", () => {
@@ -36,5 +36,13 @@ describe("the view's URL", () => {
     for (const bad of ["https://evil.example/p.html", "//evil.example/p.html", "http://site.example/p.html", "javascript:alert(1)", "data:text/html,hi", "", null, undefined]) {
       expect(sameOriginView(bad, base)).toBeNull();
     }
+  });
+});
+
+describe("?autoplay", () => {
+  it("reads 0 and 1, and nothing else, so the scenario file's own autoplay stands", () => {
+    expect(queryAutoplay("?scenario=/a.json&autoplay=0")).toBe(false);
+    expect(queryAutoplay("?autoplay=1")).toBe(true);
+    for (const q of ["", "?scenario=/a.json", "?autoplay=", "?autoplay=false", "?autoplay=2"]) expect(queryAutoplay(q)).toBeNull();
   });
 });

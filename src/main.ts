@@ -8,7 +8,7 @@ import type { SwarmHint } from "./swarm-state.ts";
 import type { DescribeBody, Diagnostic, JobState, NetworkDesc, TraceEvent } from "./types.ts";
 import { trips } from "./walk.ts";
 import { counted, progressText } from "./progress.ts";
-import { clockDue, clockMessage, parseClockSeek, resolveNext, sameOriginView } from "./clock.ts";
+import { clockDue, clockMessage, parseClockSeek, queryAutoplay, resolveNext, sameOriginView } from "./clock.ts";
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const networkSel = $<HTMLSelectElement>("#network");
@@ -785,7 +785,7 @@ async function playScenario(url: string, sideUrl: string | null, viewUrl: string
   }
   const view = early ?? (s.view ? sameOriginView(s.view, location.href) : null);
   if ((viewUrl || s.view) && !view) status("The view must be a page of this site: not shown.", true);
-  showScenario(s, url);
+  showScenario({ ...s, autoplay: queryAutoplay(location.search) ?? s.autoplay }, url);
   // The view takes the other half, so no second swarm beside it.
   if (view) {
     if (!early) setView(view);
