@@ -434,6 +434,10 @@ let panelAt = 0;
 function loop(now: number) {
   player.tick(now, now - last);
   last = now;
+  if (nextAuto && !player.playing && player.time >= player.duration && player.events.length && pageWants !== false) {
+    nextAuto = false;
+    void goNext();
+  }
   swarm.running = player.playing;
   swarm.canFollow = !player.live && player.events.length > 0;
   if (side.active) {
@@ -518,7 +522,7 @@ const embedded = window.parent !== window;
 function sendClock(now = performance.now(), force = false) {
   const toView = !!viewOrigin && !viewFrame.hidden;
   if (!toView && !embedded) return;
-  const rate = player.speed;
+  const rate = player.speed / player.pace;
   if (!force && !clockDue(lastClock, player.playing, rate, now)) return;
   lastClock = { playing: player.playing, rate, at: now };
   const msg = clockMessage(player.time, player.playing, rate);
@@ -671,6 +675,13 @@ interface StaticScenario {
   autoplay?: boolean;
   /** A page of this site (relative, or the viewer's own origin) for the view pane, kept in step by the shared clock. `?view=` wins. */
   view?: string;
+  /**
+   * Play-time per run-time (default 1): 300 plays a 15 ms question in 4.5 s. Only the pace of the replay changes: the events' `t`, the
+   * scrubber and the shared clock stay in run time, and a stretch with no events is skipped past after a second or so.
+   */
+  pace?: number;
+  /** A scenario to zoom to (a page of this site, relative or same origin): a button names it, a `"next"` message from the page presses it, and `auto` goes at the run's end. */
+  next?: { url: string; label: string; auto?: boolean };
   /** The events carry one drone in this many (the network lists them all): the rest are drawn idle, and say so when picked. */
   sampled?: number;
 }
@@ -706,6 +717,38 @@ async function readScenario(url: string, show = false): Promise<StaticScenario> 
   return JSON.parse(text) as StaticScenario;
 }
 
+// The next scenario (the zoom from a few vaults to a hundred): a button over the stage, or the page's "next" message.
+const nextBtn = document.createElement("button");
+nextBtn.type = "button";
+nextBtn.className = "swarm-follow swarm-next";
+nextBtn.hidden = true;
+let nextTo: NonNullable<StaticScenario["next"]> | null = null;
+let nextAuto = false;
+function setNext(n: StaticScenario["next"]): void {
+  nextTo = n && sameOriginView(n.url, location.href) ? n : null;
+  nextAuto = !!nextTo?.auto;
+  nextBtn.hidden = !nextTo;
+  nextBtn.textContent = nextTo?.label ?? "";
+  if (nextBtn.hidden) nextBtn.remove();
+  else $("#stage").append(nextBtn);
+}
+async function goNext(): Promise<void> {
+  const n = nextTo && sameOriginView(nextTo.url, location.href);
+  if (!n) return;
+  nextTo = null;
+  nextBtn.disabled = true;
+  try {
+    const s = await readScenario(n.href);
+    showScenario(s);
+    swarm.zoomOut();
+  } catch (e) {
+    status(`The next scenario did not load: ${(e as Error).message}`, true);
+  } finally {
+    nextBtn.disabled = false;
+  }
+}
+nextBtn.addEventListener("click", () => void goNext());
+
 function showScenario(s: StaticScenario): void {
   if (!s.network.neurons.some((n) => n.id === s.swarm.hub)) throw new Error("the hub the scenario names is not in its network");
   current = s.network;
@@ -714,8 +757,10 @@ function showScenario(s: StaticScenario): void {
   swarm.show(s.network, s.swarm, s.title);
   swarm.sampled = s.sampled ?? 1;
   renderAbout(s.network, [], []);
+  player.pace = s.pace && s.pace > 1 ? s.pace : 1;
   player.load(s.events);
   speedSel.value = "1";
+  setNext(s.next);
   // The embedding page's last play/pause wins over the scenario's own autoplay: it can arrive while the run is still loading.
   player.playing = pageWants ?? s.autoplay !== false;
   status(`${s.title}: ${s.events.length.toLocaleString()} events, replayed from the trace`);
@@ -770,6 +815,9 @@ window.addEventListener("message", (e: MessageEvent) => {
   } else if (e.data === "pause") {
     pageWants = false;
     player.playing = false;
+  } else if (e.data === "next") {
+    void goNext();
+    return;
   } else return;
   sendClock(performance.now(), true);
 });

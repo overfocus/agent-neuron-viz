@@ -7,6 +7,7 @@
 // picture's numbers: what each agent was shown, what it took, how many items
 // were taken twice or more, which went untaken, and how far each agent has
 // specialised. Pure, so it is tested without a page.
+import type { BrainHint } from "./brain.ts";
 import type { TraceEvent } from "./types.ts";
 
 export interface SwarmHint {
@@ -43,6 +44,8 @@ export interface SwarmHint {
   lateness?: boolean;
   /** follow "agent": the panel's name for the key (default "shape"; an ant: "food"). */
   keyLabel?: string;
+  /** The agents are vaults that own notes: each is drawn as a cluster of them (brain.ts). */
+  brain?: BrainHint;
 }
 
 /** Decisions per second are counted over this much of the run's own time. */
