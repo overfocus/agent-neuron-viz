@@ -90,7 +90,7 @@ panel.
 
 ## Static scenario and the view pane
 
-`?scenario=<url>` (a `.json` or `.json.gz`) plays a kept run with no engine and no bridge: `{title, network, swarm, events, autoplay?, side?, view?, sampled?}`.
+`?scenario=<url>` (a `.json` or `.json.gz`) plays a kept run with no engine and no bridge: `{title, network, swarm, events, autoplay?, side?, view?, sampled?, pace?, next?}`.
 `?side=<url>` names a second scenario to compare beside it.
 
 - `view`: a page for the view pane, in the scenario file or as `?view=<url>` (the query wins). Only a relative URL or one on the viewer's own origin, http(s), is shown; anything else is refused with a status line. The view takes the other half (beside the swarm; under it below 800 px), so `side` is not drawn with it.
@@ -111,6 +111,21 @@ Pane messages (`postMessage`, same origin; attach mode uses the same ones):
 The clock is sent when the pane loads, on every play, pause, seek and rate change (including the embedding page's `"play"` / `"pause"` messages), every 250 ms while playing so the view can correct drift, and every 2 s while paused so a view still loading its run holds too. A live attach run is not seekable: it ignores `clock-seek`.
 
 When the viewer is itself embedded (a site's iframe), the same `clock` messages go to the parent page, on the viewer's own origin only, so the page can show what the run is doing at the playhead.
+
+## The brain view
+
+A swarm whose agents are vaults, each a neuron that owns a folder of notes (agent-neuron-demos' brain demo), is drawn as clusters: `swarm.brain` in the scenario (`src/brain.ts`, `src/brain-scene.ts`). Each vault is a faint shell with its notes as points inside; the hub's merged answer lights the notes it cites (gold) and sends each citing vault's answer back; a write goes only to the vault it names, a written note appears (green), and a refused one is a red ring at the vault with its reason. Colour is the vault's, or the peer it runs on (a button, when the vaults name peers). Click a vault for its owner, peer and notes.
+
+```
+swarm.brain: { vaults: { "v-0": { owner?, peer?, notes?: [{ id, title?, new? }] }, ... },   // every vault; `new`: there only once written
+               cites: { "q1": ["v-5/tides-1.md", ...] } }                                  // question id -> the notes its answer cites
+pace: 300                       // play-time per run-time: a 15 ms question takes 4.5 s; the events' `t` are untouched
+next: { url, label, auto? }     // the zoom: a button (and the page's "next" message; `auto`: at the run's end) loads that scenario, camera easing out
+```
+
+A relative `next.url` resolves against the scenario file's own URL (so `brain-100.json.gz` beside `/scenes/brain-12.json.gz` loads `/scenes/brain-100.json.gz`), and must then be on the viewer's origin. The `next` scenario's own `view` and `side` are not applied, and it sets the speed back to 1×; a failed load keeps the button.
+
+Events read (payload `kind`): `ask`/`write` from a source to the hub; `answer` from the hub (cites `cites[id]`); `written` / `refused` (+ `reason`) answers from a vault. `pace` slows the replay and skips a stretch with no events after about 1.2 s of play; the scrubber and the shared clock stay in run time (`rate` is speed over pace). Reduced motion: no particles or easing; lights, rings and the zoom still show, as colour changes and cuts. `node bin/brain-scenario.mjs <scenario> <brain.json> <out> [--pace N] [--next url --label text [--auto]]` builds the block from the demo's record of the run.
 
 ## The swarm view
 

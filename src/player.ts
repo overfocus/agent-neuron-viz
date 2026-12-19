@@ -4,6 +4,7 @@
 // second, so a batch lands before its events are due and plays at its real
 // pace instead of in bursts. Seeking replays everything up to the new time
 // instantly, so the counters are always those of the playhead.
+import { pacedTime } from "./brain.ts";
 import type { TraceEvent } from "./types.ts";
 
 export const LIVE_LAG = 1500;
@@ -20,6 +21,8 @@ export class Player {
   time = 0;
   playing = false;
   speed = 1;
+  /** A scenario's `pace`: play-time per run-time (default 1); the events' `t` are unchanged. */
+  pace = 1;
   live = false;
   private cursor = 0;
   private liveStart = 0;
@@ -114,7 +117,7 @@ export class Player {
     if (this.live) {
       this.time = Math.max(this.time, now - this.liveStart - LIVE_LAG);
     } else {
-      this.time += dt * this.speed;
+      this.time = pacedTime(this.time, dt, this.speed, this.pace, this.events[this.cursor]?.t);
     }
     this.advance(false);
     if (!this.live && this.time >= this.duration && this.cursor >= this.events.length) {

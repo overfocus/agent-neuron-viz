@@ -33,6 +33,15 @@ export function clockDue(last: { playing: boolean; rate: number; at: number } | 
   return now - last.at >= (playing ? CLOCK_EVERY : CLOCK_PAUSED_EVERY);
 }
 
+/** A scenario's `next`: resolved against the scenario file's own URL, then held to the page's origin (null if it is not). */
+export function resolveNext(url: string, scenarioUrl: string, page: string): URL | null {
+  try {
+    return sameOriginView(new URL(url, new URL(scenarioUrl, page)).href, page);
+  } catch {
+    return null;
+  }
+}
+
 /** The page a static scenario may show in its view pane: relative, or the viewer's own origin; http(s) only. */
 export function sameOriginView(url: string | null | undefined, base: string): URL | null {
   if (!url) return null;

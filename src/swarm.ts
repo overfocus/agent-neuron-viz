@@ -21,6 +21,7 @@ import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer
 import { nextItem, story, type Story } from "./follow.ts";
 import { agentAnswers, agentCaption, pickAgent, type Answer } from "./agent-follow.ts";
 import { Particles } from "./particles.ts";
+import { BrainLayer, REFUSE_COLOR } from "./brain-scene.ts";
 import { drift, fibonacci, SwarmState, type SwarmEffect, type SwarmHint } from "./swarm-state.ts";
 import type { NetworkDesc, TraceEvent } from "./types.ts";
 
@@ -94,6 +95,11 @@ export class SwarmScene {
   private inspectName = document.createElement("h3");
   private inspectBody = document.createElement("div");
   private selected = -1;
+  /** A brain (hint.brain): its vaults as clusters of notes. */
+  private brain: BrainLayer | null = null;
+  /** The vault whose refused write is in the event being drawn: its answer is red. */
+  private refusedNow = -1;
+  private readonly colourBtn = document.createElement("button");
   private selectedLabel: CSS2DObject;
   private neuronInfo = new Map<string, { kind: string; description: string }>();
   private raycaster = new THREE.Raycaster();
@@ -164,11 +170,20 @@ export class SwarmScene {
 
   /** Back the camera off along its line of sight until the sphere fits the pane, whichever of its sides is narrower. */
   private fit(): void {
-    const d = this.distanceFor(RADIUS * (this.phone.matches ? 1.35 : 1.15));
+    const d = this.distanceFor(RADIUS * (this.phone.matches ? 1.35 : 1.15) + (this.brain?.radius ?? 0));
     const dir = this.camera.position.clone().sub(this.controls.target).normalize();
     // Aim a little right of the hub, so the panel over the left of the pane hides less of the sphere: less in a narrow pane, whose panel is smaller.
     this.controls.target.set(this.phone.matches ? 0 : -RADIUS * (this.camera.aspect > 1.3 ? 0.35 : 0.12), RADIUS * 0.15, 0);
     this.camera.position.copy(this.controls.target).add(dir.multiplyScalar(d));
+  }
+
+  /** After a new run is shown: the camera starts close in and eases out to the whole (the zoom from a few vaults to many). */
+  zoomOut(): void {
+    const goal = this.view();
+    const to = this.controls.target;
+    this.camera.position.copy(to).addScaledVector(goal.position.clone().sub(to), 0.4);
+    this.cameraGoal = goal;
+    this.touchedAt = 0;
   }
 
   /** The camera's view, to mirror onto a partner. */
@@ -236,6 +251,10 @@ export class SwarmScene {
     this.followBtn.type = "button";
     this.followBtn.className = "swarm-follow";
     this.followBtn.addEventListener("click", () => (this.following ? this.endFollow() : this.followNext()));
+    this.colourBtn.type = "button";
+    this.colourBtn.hidden = true;
+    this.colourBtn.className = "swarm-follow";
+    this.colourBtn.addEventListener("click", () => this.brain?.setBy(this.brain.by === "vault" ? "peer" : "vault"));
     this.statsBtn.type = "button";
     this.statsBtn.className = "swarm-follow swarm-stats";
     this.statsBtn.addEventListener("click", () => this.openStats(!this.hud.classList.contains("open")));
@@ -294,6 +313,8 @@ export class SwarmScene {
     // A serve neuron is one long-lived process; a run neuron is a process started per item.
     this.programs = kinds.size === 1 && kinds.has("serve") ? "programs running" : kinds.size === 1 && kinds.has("run") ? "programs, one start per item" : "programs";
     const agents = net.neurons.map((n) => n.id).filter((id) => id !== hint.hub && !sources.has(id));
+    // A brain's vaults keep their places: they are clusters of notes, not a swarm that sorts itself.
+    if (hint.brain) hint = { ...hint, cluster: false };
     this.state = new SwarmState(agents, hint);
     hint.keys.forEach((k, i) => this.keyIndex.set(k, i));
     this.home = fibonacci(agents.length);
@@ -333,8 +354,16 @@ export class SwarmScene {
     const feedLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([SOURCE_AT, new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: "#39ff00", transparent: true, opacity: 0.25 }));
     this.group.add(this.hub, this.source, feedLine);
 
+    this.brain = hint.brain ? new BrainLayer(this.group, hint.hub, hint.brain, agents, () => this.reducedMotion.matches, RADIUS) : null;
+    if (this.brain && agents.length <= 16) {
+      agents.forEach((a, i) => {
+        const tag = label(a, "swarm-vault-label", 0);
+        tag.position.copy(this.pos[i]).add(new THREE.Vector3(0, -this.brain!.radius - 1.2, 0));
+        this.group.add(tag);
+      });
+    }
     // Each topic's anchor: a soft halo and its name, just outside the sphere.
-    this.anchorLabels = hint.keys.map((k, i) => {
+    this.anchorLabels = (this.brain ? [] : hint.keys).map((k, i) => {
       const a = new THREE.Vector3(...this.anchors[i]).multiplyScalar(RADIUS * 1.28);
       const holder = new THREE.Object3D();
       holder.position.copy(a);
@@ -365,7 +394,7 @@ export class SwarmScene {
   setActive(on: boolean): void {
     this.active = on;
     if (on) {
-      this.container.append(this.renderer.domElement, this.labels.domElement, this.hud, this.inspect, this.caption, this.followBtn, this.statsBtn);
+      this.container.append(this.renderer.domElement, this.labels.domElement, this.hud, this.inspect, this.caption, this.followBtn, this.colourBtn, this.statsBtn);
       this.resize();
       this.renderer.setAnimationLoop((now) => this.frame(now));
     } else {
@@ -376,6 +405,7 @@ export class SwarmScene {
       this.inspect.remove();
       this.caption.remove();
       this.followBtn.remove();
+      this.colourBtn.remove();
       this.statsBtn.remove();
     }
   }
@@ -388,6 +418,7 @@ export class SwarmScene {
         if (o instanceof THREE.Mesh || o instanceof THREE.Line || o instanceof THREE.LineSegments) {
           o.geometry.dispose();
           (o.material as THREE.Material).dispose();
+          if (o instanceof THREE.InstancedMesh) o.dispose();
         }
       });
     }
@@ -395,7 +426,7 @@ export class SwarmScene {
     this.state = null;
     this.keyIndex.clear();
     this.endFollow();
-    this.agentsMesh = this.rings = this.spokes = this.hub = this.source = null;
+    this.agentsMesh = this.rings = this.spokes = this.hub = this.source = this.brain = null;
     this.select(-1);
     this.activity = [];
   }
@@ -403,6 +434,7 @@ export class SwarmScene {
   /** Back to before any event. */
   reset(): void {
     this.state?.reset();
+    this.brain?.reset();
     this.particles.reset();
     this.flashAt.fill(-Infinity);
     this.activity.fill(0);
@@ -413,9 +445,25 @@ export class SwarmScene {
   event(ev: TraceEvent, instant: boolean): void {
     if (!this.state) return;
     const fx = this.state.event(ev);
-    if (instant || this.reducedMotion.matches) return;
     const now = performance.now();
+    // A brain's lights are colour, not motion: they show with reduced motion too.
+    const bfx = this.brain?.event(ev, instant, now) ?? [];
+    if (instant || this.reducedMotion.matches) return;
+    this.refusedNow = -1;
+    for (const b of bfx) {
+      if (b.kind === "refused") this.refusedNow = this.state.index.get(b.vault) ?? -1;
+      if (b.kind === "cite") this.answerFlight(b.notes, now);
+    }
     for (const f of fx) this.animate(f, now);
+  }
+
+  /** A cited answer: each vault that holds a cited note sends it to the hub in gold, and the hub's answer goes back to the asker. */
+  private answerFlight(notes: string[], now: number): void {
+    const start = this.clock + FLIGHT_MS / 2;
+    const gold = new THREE.Color("#ffe27a");
+    for (const v of new Set(notes.map((n) => this.brain!.vaultOf(n)).filter((i) => i >= 0))) this.particles.spawn({ fromAgent: v, start: this.clock, duration: FLIGHT_MS, color: gold, arc: 4, size: 1.8 });
+    this.particles.spawn({ to: SOURCE_AT, start, duration: FLIGHT_MS, color: gold, size: 2.4 });
+    this.hubFlash = now;
   }
 
   private animate(f: SwarmEffect, now: number): void {
@@ -426,10 +474,10 @@ export class SwarmScene {
     const fa = this.following?.agent?.i ?? -1;
     switch (f.kind) {
       case "post":
-        this.particles.spawn({ from: SOURCE_AT, start, duration, color: this.c3(f.key), size: 1.6 });
+        this.particles.spawn({ from: SOURCE_AT, start, duration, color: this.brain ? this.brain.askColour : this.c3(f.key), size: 1.6 });
         break;
       case "show": {
-        this.particles.spawn({ toAgent: st.index.get(f.to)!, start, duration, color: this.c3(f.key), size: fa >= 0 && st.index.get(f.to) === fa ? 2 : 1, followed: fa >= 0 && st.index.get(f.to) === fa });
+        this.particles.spawn({ toAgent: st.index.get(f.to)!, start, duration, color: this.brain ? this.brain.colour(st.index.get(f.to)!) : this.c3(f.key), size: fa >= 0 && st.index.get(f.to) === fa ? 2 : 1, followed: fa >= 0 && st.index.get(f.to) === fa });
         this.hubFlash = now;
         break;
       }
@@ -437,8 +485,9 @@ export class SwarmScene {
         const i = st.index.get(f.agent)!;
         this.activity[i] = Math.min(1.5, this.activity[i] + 0.5);
         this.flashAt[i] = now;
-        this.flashColor[i].set(this.colorOf(f.key));
-        this.particles.spawn({ fromAgent: i, start, duration, color: this.c3(f.key).multiplyScalar(1.25), arc: 6, size: i === fa ? 2.4 : 1.7, followed: i === fa });
+        if (this.brain) this.flashColor[i].copy(i === this.refusedNow ? REFUSE_COLOR : this.brain.colour(i));
+        else this.flashColor[i].set(this.colorOf(f.key));
+        this.particles.spawn({ fromAgent: i, start, duration, color: (i === this.refusedNow ? REFUSE_COLOR.clone() : this.brain ? this.brain.colour(i).clone() : this.c3(f.key)).multiplyScalar(1.25), arc: 6, size: i === fa ? 2.4 : 1.7, followed: i === fa });
         break;
       }
       case "pass": {
@@ -490,12 +539,13 @@ export class SwarmScene {
         const last = st.recent[i].at(-1);
         col = last?.key ? new THREE.Color(this.colorOf(last.key)) : IDLE.clone();
       }
+      if (this.brain) col = this.brain.colour(i).clone().multiplyScalar(0.55);
       const k = Math.max(0, 1 - (now - this.flashAt[i]) / FLASH_MS);
       if (k > 0) col.lerp(this.flashColor[i], k * 0.8).multiplyScalar(1 + k);
       const back = this.focus > 0 && !this.following?.involved.has(i) ? 1 - this.focus * 0.8 : 1;
       if (back < 1) col.multiplyScalar(back);
       mesh.setColorAt(i, col);
-      const scale = 0.7 + Math.min(1.6, Math.sqrt(s.takes) * 0.14) + k * 0.4;
+      const scale = this.brain ? 0.8 + k * 0.4 : 0.7 + Math.min(1.6, Math.sqrt(s.takes) * 0.14) + k * 0.4;
       this.tmp.position.copy(this.pos[i]);
       this.tmp.scale.setScalar(scale);
       this.tmp.updateMatrix();
@@ -529,6 +579,7 @@ export class SwarmScene {
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     spokePos.needsUpdate = true;
     spokeCol.needsUpdate = true;
+    this.brain?.frame(now, this.pos, this.camera, (i) => Math.max(0, 1 - (now - this.flashAt[i]) / FLASH_MS));
   }
 
   private frame(now: number): void {
@@ -540,7 +591,9 @@ export class SwarmScene {
     this.focus += ((this.following ? 1 : 0) - this.focus) * 0.08;
     if (this.focus < 0.002) this.focus = 0;
     this.particles.setFocus(this.focus);
-    this.followBtn.hidden = !this.showFollow || (!this.following && !this.canFollow);
+    this.followBtn.hidden = !!this.brain || !this.showFollow || (!this.following && !this.canFollow);
+    this.colourBtn.hidden = !this.brain?.hasPeers;
+    if (this.brain) this.colourBtn.textContent = `Colour by ${this.brain.by === "vault" ? "peer" : "vault"}`;
     this.controls.autoRotate = !this.reducedMotion.matches && !this.following && !this.mirrored;
     const w = this.state?.hint.follow === "agent" ? (this.state.hint.noun ?? "agent") : "post";
     this.followBtn.textContent = this.following ? "Back to the run" : `Follow ${/^[aeiou]/i.test(w) ? "an" : "a"} ${w}`;
@@ -576,6 +629,7 @@ export class SwarmScene {
   private renderHud(force: boolean): void {
     const st = this.state;
     if (!st || (!force && !this.active)) return;
+    if (this.brain) return this.renderBrainHud();
     const s = st.stats();
     const n = st.agents.length;
     const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -652,6 +706,49 @@ export class SwarmScene {
       const k = st.hint.keys[i];
       el.textContent = `${k} · ${counts.get(k) ?? 0}`;
     });
+  }
+
+  /** The brain's panel: what has been asked, cited and written, and what a colour means. */
+  private renderBrainHud(): void {
+    const b = this.brain!;
+    const st = this.state!;
+    const h = document.createElement("h2");
+    h.textContent = this.title;
+    const pulse = document.createElement("p");
+    pulse.className = "swarm-pulse";
+    const big = (text: string) => Object.assign(document.createElement("strong"), { textContent: text });
+    pulse.append(big(st.agents.length.toLocaleString()), " vaults · ", big(b.noteCount().toLocaleString()), " notes");
+    const how = document.createElement("p");
+    how.className = "muted";
+    how.textContent = "Each cluster is a vault its own neuron owns, its notes the points inside. A question goes to every vault; a cited note lights gold. A write goes only to the vault that owns the note; a refused one stops in red.";
+    const dl = document.createElement("dl");
+    const q = b.state;
+    for (const [k, v] of [
+      ["questions asked", q.asked],
+      ["notes cited", q.cited.size],
+      ["writes sent", q.writes],
+      ["applied", q.written.size],
+      ["refused", q.refused.length],
+    ] as const) dl.append(Object.assign(document.createElement("dt"), { textContent: k }), Object.assign(document.createElement("dd"), { textContent: String(v) }));
+    const colour = document.createElement("p");
+    colour.className = "muted";
+    colour.textContent = `Colour: ${b.by === "peer" ? "the peer a vault runs on" : "each vault its own"}.`;
+    this.hud.replaceChildren(h, pulse, how, dl, colour);
+  }
+
+  /** The selected vault's panel: who owns it, where it runs, and its notes (cited ones marked). */
+  private renderBrainInspect(i: number): void {
+    const b = this.brain!;
+    const id = this.state!.agents[i];
+    const v = b.vaultInfo(i);
+    const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = "") => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+    const body = document.createDocumentFragment();
+    body.append(el("p", "what-it-is", `a vault${v?.owner ? ` · ${v.owner}` : ""}${v?.peer ? ` · on ${v.peer}` : ""}`));
+    const ol = el("ol", "swarm-decisions");
+    for (const n of b.notesOf(i)) if (n.shown) ol.append(el("li", n.cited ? "took" : "passed", `${n.title ?? n.id}${n.cited ? " · cited" : ""}`));
+    if (!ol.children.length) ol.append(el("li", "muted", "No notes known."));
+    body.append(el("p", "muted", `${id}'s notes:`), ol);
+    this.inspectBody.replaceChildren(body);
   }
 
   /** Follow the next post to come in after the playhead. */
@@ -915,6 +1012,7 @@ export class SwarmScene {
     const i = this.selected;
     if (!st || i < 0) return;
     const id = st.agents[i];
+    if (this.brain) return this.renderBrainInspect(i);
     const info = this.neuronInfo.get(id);
     const sp = st.specialty(id);
     const body = document.createDocumentFragment();

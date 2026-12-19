@@ -270,3 +270,7 @@ body.swarm-split .swarm-caption, body.view-split .swarm-caption { font-size: 14p
 .loading { position: absolute; top: 50%; left: 0; right: 0; transform: translateY(-50%); text-align: center; color: var(--muted); font-size: 15px; pointer-events: none; z-index: 2; }
 body.view-split .loading { right: 50%; }
 @media (max-width: 800px) { body.view-split .loading { right: 0; top: 25%; } }
+/* The brain: a refused write's reason at its vault, vault names, and the button to the next scenario. */
+.swarm-refused { font: 600 12px var(--mono); color: #ff3b4a; background: var(--label-bg); padding: 1px 6px; border-radius: 4px; border: 1px solid #ff3b4a; white-space: nowrap; }
+.swarm-vault-label { font: 11px var(--mono); color: var(--muted); }
+.swarm-next { top: auto; bottom: 12px; }
