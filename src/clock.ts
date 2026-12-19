@@ -53,3 +53,9 @@ export function sameOriginView(url: string | null | undefined, base: string): UR
     return null;
   }
 }
+
+/** `?autoplay=0|1` in the query (the query wins over the scenario file's `autoplay`): false, true, or null when absent or not 0/1. */
+export function queryAutoplay(search: string): boolean | null {
+  const v = new URLSearchParams(search).get("autoplay");
+  return v === "0" ? false : v === "1" ? true : null;
+}

@@ -8,10 +8,11 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createBridge } from "../bridge/api.ts";
+import { engineForTests } from "../bridge/engine.ts";
 
-const root = path.resolve(process.env.AGENT_NEURON_ROOT ?? path.join(import.meta.dirname, "../../agent-neuron"));
-const engine = process.env.NEURON_ENGINE ?? path.join(root, "rust-engine/target/debug/neuron-engine");
-const ready = existsSync(engine);
+const { root, engine: found } = engineForTests();
+const ready = found !== null;
+const engine = found ?? "";
 
 let demos = "";
 let server: Server;
