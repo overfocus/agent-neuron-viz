@@ -207,6 +207,12 @@ goes to every program, in the feed to a few. The page must be open for both
 runs. The bridge finishes a run whose end it had not yet seen before it
 follows the next one, so back-to-back runs each arrive whole.
 
+Under the panel's headline, a line draws decisions per second through the run
+so far (100 ms steps); side by side, both panes share its scale and length.
+A program's sphere grows with what it has taken times how specialised it is,
+so a broadcast's generalists stay small however busy, and the feed's
+specialists stand out.
+
 The player runs at ¼× to 30×; particles fly no faster than at 4×, so a fast
 replay stays legible.
 
