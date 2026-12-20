@@ -214,6 +214,9 @@ export class SwarmScene {
   private anchorLabels: HTMLElement[] = [];
   private hubFlash = -Infinity;
   private hudAt = 0;
+  /** The decisions-per-second history, drawn under the panel's headline. */
+  private spark = Object.assign(document.createElement("canvas"), { className: "swarm-spark" });
+  private sparkNote = Object.assign(document.createElement("p"), { className: "swarm-spark-note" });
   private title = "";
   private tmp = new THREE.Object3D();
   private c = new THREE.Color();
@@ -545,7 +548,10 @@ export class SwarmScene {
       const back = this.focus > 0 && !this.following?.involved.has(i) ? 1 - this.focus * 0.8 : 1;
       if (back < 1) col.multiplyScalar(back);
       mesh.setColorAt(i, col);
-      const scale = this.brain ? 0.8 + k * 0.4 : 0.7 + Math.min(1.6, Math.sqrt(s.takes) * 0.14) + k * 0.4;
+      // Size: how much it has done, times how specialised it is. A generalist
+      // (a broadcast's every program) stays small however busy; a specialist grows.
+      const grown = Math.min(1, (Math.sqrt(s.takes) * 0.14) / 1.6) * (cluster ? 0.2 + 0.8 * lean : 1);
+      const scale = this.brain ? 0.8 + k * 0.4 : 0.7 + 1.6 * grown + k * 0.4;
       this.tmp.position.copy(this.pos[i]);
       this.tmp.scale.setScalar(scale);
       this.tmp.updateMatrix();
@@ -694,6 +700,7 @@ export class SwarmScene {
     pulse.className = "swarm-pulse";
     const big = (text: string) => Object.assign(document.createElement("strong"), { textContent: text });
     pulse.append(big(n.toLocaleString()), ` ${this.programs} · `, big(Math.round(s.perSecond).toLocaleString()), " decisions/s");
+    this.drawSpark();
     const how = document.createElement("p");
     how.className = "muted";
     how.textContent = drones
@@ -701,11 +708,53 @@ export class SwarmScene {
         ? `Each sphere is a ${noun}; it answers with its ${keyLabel}, in colour. Its ring lights as it answers.`
         : `Each sphere is a ${noun}; the hub ticks, and each ${noun} answers with its ${keyLabel}, in colour. Its ring lights as it answers.`
       : "Each sphere is a program; each dot, a post. A program takes a post (a note back, in colour) or lets it pass (grey); its ring lights while it decides.";
-    this.hud.append(h, pulse, how, dl, cap, bars);
+    this.hud.append(h, pulse, this.spark, this.sparkNote, how, dl, cap, bars);
     this.anchorLabels.forEach((el, i) => {
       const k = st.hint.keys[i];
       el.textContent = `${k} · ${counts.get(k) ?? 0}`;
     });
+  }
+
+  /**
+   * Decisions per second through the run so far, as a filled line. Side by
+   * side, both panes share one scale (the higher peak) and one length, so the
+   * two runs' throughput compare at a glance.
+   */
+  private drawSpark(): void {
+    const st = this.state;
+    if (!st) return;
+    const { perSecond, peak } = st.history();
+    const other = this.partner?.active ? this.partner.state?.history() : undefined;
+    const top = Math.max(peak, other?.peak ?? 0, 1);
+    const span = Math.max(perSecond.length, other?.perSecond.length ?? 0, 30);
+    const cv = this.spark;
+    const w = cv.clientWidth || 240;
+    const h = cv.clientHeight || 36;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+    }
+    const g = cv.getContext("2d");
+    if (!g) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const x = (i: number) => (i / Math.max(1, span - 1)) * w;
+    const y = (v: number) => h - 1 - (v / top) * (h - 3);
+    g.beginPath();
+    g.moveTo(0, h);
+    perSecond.forEach((v, i) => g.lineTo(x(i), y(v)));
+    g.lineTo(x(Math.max(0, perSecond.length - 1)), h);
+    g.closePath();
+    g.fillStyle = "rgba(34, 211, 238, 0.22)";
+    g.fill();
+    g.beginPath();
+    perSecond.forEach((v, i) => (i ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v))));
+    g.strokeStyle = "#22d3ee";
+    g.lineWidth = 1.5;
+    g.stroke();
+    const shared = other ? " · same scale as the other pane" : "";
+    this.sparkNote.textContent = `decisions/s, peak ${Math.round(peak).toLocaleString()}${shared}`;
   }
 
   /** The brain's panel: what has been asked, cited and written, and what a colour means. */

@@ -50,6 +50,8 @@ export interface SwarmHint {
 
 /** Decisions per second are counted over this much of the run's own time. */
 export const RATE_WINDOW = 1000;
+/** The width of one step of the decisions-per-second history (run time, ms). */
+export const HISTORY_BIN = 100;
 
 /** An agent is a specialist once this share of its takes is on one key... */
 export const SPECIALIST_SHARE = 0.5;
@@ -96,6 +98,8 @@ export class SwarmState {
   /** When each decision was made (run time, ms), in order, and the first still inside the rate window. */
   private decided: number[] = [];
   private windowStart = 0;
+  /** Decisions per HISTORY_BIN ms of run time, from the start: the throughput's history. */
+  bins: number[] = [];
   /** The run time of the latest event applied. */
   now = 0;
   /** Each program's latest decisions, newest last. */
@@ -130,6 +134,7 @@ export class SwarmState {
     this.items.clear();
     this.takers.clear();
     this.decided = [];
+    this.bins = [];
     this.windowStart = 0;
     this.now = 0;
     this.recent = this.agents.map(() => []);
@@ -138,6 +143,15 @@ export class SwarmState {
 
   private decide(t: number): void {
     this.decided.push(t);
+    const b = Math.max(0, Math.floor(t / HISTORY_BIN));
+    while (this.bins.length <= b) this.bins.push(0);
+    this.bins[b]++;
+  }
+
+  /** Decisions per second in each HISTORY_BIN step up to now, and the highest. */
+  history(): { perSecond: number[]; peak: number } {
+    const perSecond = this.bins.map((c) => (c * 1000) / HISTORY_BIN);
+    return { perSecond, peak: perSecond.reduce((a, b) => Math.max(a, b), 0) };
   }
 
   /** Decisions in the last RATE_WINDOW ms of run time, per second. */

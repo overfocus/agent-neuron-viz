@@ -54,8 +54,11 @@ describe("SwarmState", () => {
     expect(s.stats().perSecond).toBe(1);
     s.event(show(2500, "p3", "glass", ["a1"]));
     expect(s.stats().perSecond).toBe(0);
+    // The history: decisions per second in each 100 ms step, from the start of the run.
+    expect(s.history()).toEqual({ perSecond: [0, 10, 10], peak: 10 });
     s.reset();
     expect(s.stats()).toMatchObject({ decisions: 0, passes: 0, perSecond: 0 });
+    expect(s.history()).toEqual({ perSecond: [], peak: 0 });
   });
 
   it("keeps each program's last decisions: a take with its numbers, a pass named by the signal it answers", () => {
